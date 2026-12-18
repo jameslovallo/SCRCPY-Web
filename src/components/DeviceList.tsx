@@ -162,8 +162,16 @@ export function DeviceList({
                         <div className="w-10 h-10 rounded-lg border border-slate-700/70 bg-slate-900/80 flex items-center justify-center shrink-0 text-slate-300">
                           <Smartphone className="w-5 h-5" />
                         </div>
-                        <span className="text-sm font-medium text-slate-100 truncate">
-                          {target.name || "Android Device"}
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm font-medium text-slate-100 truncate">
+                            {target.name || "Android Device"}
+                          </span>
+                          {target.transportLabel === "Wi-Fi" && (
+                            <Wifi
+                              className="w-3.5 h-3.5 shrink-0 text-slate-400"
+                              aria-label="Wi-Fi"
+                            />
+                          )}
                         </span>
                       </div>
 
