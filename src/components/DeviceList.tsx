@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Check, ChevronRight, Copy, Plus, Smartphone, Usb, Wifi } from "lucide-react";
+import { ChevronRight, Download, Plus, Smartphone, Usb, Wifi } from "lucide-react";
 import type { ConnectedDeviceTarget } from "../lib/adbSession";
 
 export type ConnectionMode = "webusb" | "server";
@@ -21,37 +20,12 @@ interface DeviceListProps {
   onSelectDevice: (target: ConnectedDeviceTarget) => void;
 }
 
-const NODE_BRIDGE_CMD = "node scripts/adb-ws-bridge.mjs";
-const WEBSOCKIFY_CMD = "websockify 8037 127.0.0.1:5037";
-
-function CopyCommandRow({ label, command }: { label: string; command: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = () => {
-    void navigator.clipboard?.writeText(command).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-left">
-      <div className="min-w-0">
-        <div className="text-[11px] text-slate-500">{label}</div>
-        <code className="block text-xs font-mono text-slate-200 truncate">{command}</code>
-      </div>
-      <button
-        type="button"
-        onClick={handleCopy}
-        title="Copy command"
-        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md text-slate-300 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
-      >
-        {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-        <span>{copied ? "Copied" : "Copy"}</span>
-      </button>
-    </div>
-  );
-}
+const TRAY_WORKFLOW_URL =
+  "https://github.com/jameslovallo/SCRCPY-Web/actions/workflows/build-tray.yml";
+const TRAY_RELEASES_URL =
+  "https://github.com/jameslovallo/SCRCPY-Web/releases";
+const TRAY_SOURCE_URL =
+  "https://github.com/jameslovallo/SCRCPY-Web/tree/main/bridge-tray";
 
 export function DeviceList({
   mode,
@@ -330,13 +304,39 @@ export function DeviceList({
             <p className="mt-1.5 text-sm text-slate-400 max-w-md mx-auto">
               {bridgeStatus === "connected"
                 ? "Connected to system adb. Plug in a USB device or run adb connect <ip>:<port> and it will appear here automatically."
-                : "Run either command locally to expose system adb (127.0.0.1:5037) to Firefox, Safari, or Chromium with zero USB conflicts."}
+                : "Start the Windows tray utility to expose system adb (127.0.0.1:5037) to Firefox, Safari, or Chromium with zero USB conflicts."}
             </p>
 
             {bridgeStatus !== "connected" && (
-              <div className="mt-6 max-w-md mx-auto space-y-2.5">
-                <CopyCommandRow label="Included zero-dependency script" command={NODE_BRIDGE_CMD} />
-                <CopyCommandRow label="Alternative with websockify" command={WEBSOCKIFY_CMD} />
+              <div className="mt-6 max-w-sm mx-auto">
+                <a
+                  href={TRAY_WORKFLOW_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700/80 transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Get Windows Tray Utility (.exe)</span>
+                </a>
+                <div className="mt-2.5 flex items-center justify-center gap-2 text-xs text-slate-400">
+                  <a
+                    href={TRAY_RELEASES_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-slate-200 underline-offset-2 hover:underline"
+                  >
+                    Releases
+                  </a>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={TRAY_SOURCE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-slate-200 underline-offset-2 hover:underline"
+                  >
+                    Source &amp; build.bat
+                  </a>
+                </div>
               </div>
             )}
           </div>
