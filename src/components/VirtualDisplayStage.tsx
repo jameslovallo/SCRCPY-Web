@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import {
+  AndroidKeyCode,
   AndroidKeyEventAction,
   AndroidMotionEventAction,
   AndroidMotionEventButton,
@@ -18,6 +19,10 @@ import {
   mapBrowserCodeToAndroidKeyCode,
   mapBrowserCodeToHidUsage,
 } from "../lib/keyMap";
+import {
+  useLaunchAppHistory,
+  type LaunchAppHistoryDirection,
+} from "../lib/useLaunchAppHistory";
 
 interface VirtualDisplayStageProps {
   target: ConnectedDeviceTarget;
@@ -59,6 +64,27 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
   const [statusDetail, setStatusDetail] = useState<string>(initialDetail);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  const handleBrowserNavigation = useCallback(
+    (direction: LaunchAppHistoryDirection) => {
+      const session = sessionRef.current;
+      if (!session) {
+        return;
+      }
+
+      if (direction === "back") {
+        void (async () => {
+          await session.backOrScreenOn(AndroidKeyEventAction.Down);
+          await session.backOrScreenOn(AndroidKeyEventAction.Up);
+        })();
+      } else {
+        void session.pressNavKey(AndroidKeyCode.AndroidForward);
+      }
+    },
+    [],
+  );
+
+  useLaunchAppHistory(Boolean(startApp), handleBrowserNavigation);
 
   const startSession = useCallback(() => {
     const canvas = canvasRef.current;

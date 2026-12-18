@@ -22,6 +22,11 @@ export interface CachedDeviceApps {
   icons: Map<string, Blob>;
 }
 
+export interface CachedLaunchApp {
+  label: string | null;
+  icon: Blob | null;
+}
+
 let databasePromise: Promise<IDBDatabase | null> | null = null;
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -117,6 +122,44 @@ export async function loadCachedDeviceApps(
     return {
       apps: appsRecord && Array.isArray(appsRecord.apps) ? appsRecord.apps : [],
       icons,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadCachedLaunchApp(
+  deviceId: string,
+  packageName: string,
+): Promise<CachedLaunchApp | null> {
+  const database = await openDatabase();
+  if (!database) {
+    return null;
+  }
+
+  try {
+    const transaction = database.transaction([APPS_STORE, ICONS_STORE], "readonly");
+    const appsRequest = transaction.objectStore(APPS_STORE).get(deviceId) as IDBRequest<
+      StoredDeviceApps | undefined
+    >;
+    const iconRequest = transaction
+      .objectStore(ICONS_STORE)
+      .get([deviceId, packageName]) as IDBRequest<StoredAppIcon | undefined>;
+
+    const [appsRecord, iconRecord] = await Promise.all([
+      requestResult(appsRequest),
+      requestResult(iconRequest),
+    ]);
+
+    const app = appsRecord?.apps.find((item) => item.packageName === packageName);
+    const icon = iconRecord?.blob instanceof Blob ? iconRecord.blob : null;
+    if (!app && !icon) {
+      return null;
+    }
+
+    return {
+      label: app?.label ?? null,
+      icon,
     };
   } catch {
     return null;

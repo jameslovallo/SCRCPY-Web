@@ -14,6 +14,8 @@ import {
   START_APP_QUERY_PARAM,
   type LaunchParams,
 } from "./lib/launchParams";
+import { isLaunchHistoryState } from "./lib/useLaunchAppHistory";
+import { useLaunchAppTabInfo } from "./lib/useLaunchAppTabInfo";
 import {
   DEFAULT_ADB_BRIDGE_URL,
   normalizeBridgeUrl,
@@ -149,7 +151,10 @@ export default function App() {
   }, [manager, mode]);
 
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (isLaunchHistoryState(event.state)) {
+        return;
+      }
       autoStartKeyRef.current = null;
       setLaunchParams(readLaunchParams());
       setSelectedTarget(null);
@@ -331,6 +336,12 @@ export default function App() {
     autoStartKeyRef.current = key;
     setSelectedTarget(target);
   }, [launchParams, mode, selectedTarget, serverDevices, webUsbDevices]);
+
+  const launchTabDeviceId = launchParams.startApp
+    ? launchParams.device ??
+      (selectedTarget ? selectedTarget.serial || selectedTarget.id : null)
+    : null;
+  useLaunchAppTabInfo(launchParams.startApp, launchTabDeviceId);
 
   const handleDisconnectSession = () => {
     const url = new URL(window.location.href);
