@@ -20,8 +20,8 @@ interface DeviceListProps {
   onSelectDevice: (target: ConnectedDeviceTarget) => void;
 }
 
-const TRAY_WORKFLOW_URL =
-  "https://github.com/jameslovallo/SCRCPY-Web/actions/workflows/build-tray.yml";
+const TRAY_DOWNLOAD_URL =
+  "https://github.com/jameslovallo/SCRCPY-Web/releases/latest/download/ScrcpyAdbBridge.exe";
 const TRAY_RELEASES_URL =
   "https://github.com/jameslovallo/SCRCPY-Web/releases";
 const TRAY_SOURCE_URL =
@@ -310,7 +310,7 @@ export function DeviceList({
             {bridgeStatus !== "connected" && (
               <div className="mt-6 max-w-sm mx-auto">
                 <a
-                  href={TRAY_WORKFLOW_URL}
+                  href={TRAY_DOWNLOAD_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700/80 transition-colors whitespace-nowrap"

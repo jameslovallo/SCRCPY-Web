@@ -39,8 +39,27 @@ jobs:
           name: ScrcpyAdbBridge-windows
           path: bridge-tray/ScrcpyAdbBridge.exe
 
-      - name: Attach to GitHub Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Determine release tag
+        id: release_tag
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            "tag=${{ github.ref_name }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "title=Scrcpy ADB Bridge ${{ github.ref_name }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            git tag -f tray-latest
+            git push origin refs/tags/tray-latest --force
+            "tag=tray-latest" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "title=Scrcpy ADB Bridge (Latest)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: ${{ steps.release_tag.outputs.title }}
           files: bridge-tray/ScrcpyAdbBridge.exe
+          draft: false
+          prerelease: false
+          make_latest: "true"
+          body: "Portable Windows system-tray WebSocket bridge for Scrcpy Web (zero external dependencies, requires .NET Framework 4 which is built into Windows 10/11)."

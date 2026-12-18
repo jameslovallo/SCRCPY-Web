@@ -4,7 +4,7 @@ A tiny, zero-dependency Windows system-tray utility that exposes your local syst
 
 ## Download / Build `ScrcpyAdbBridge.exe`
 
-- **GitHub Actions (recommended):** Push to `main` (or trigger **Actions → Build Windows Tray Bridge → Run workflow**) and download the **`ScrcpyAdbBridge-windows`** artifact containing the portable `ScrcpyAdbBridge.exe`. Tagging a release (`v*`) also attaches the `.exe` to the GitHub Release.
+- **Latest release (direct download):** [`ScrcpyAdbBridge.exe`](https://github.com/jameslovallo/SCRCPY-Web/releases/latest/download/ScrcpyAdbBridge.exe) — automatically built and updated by the **Build Windows Tray Bridge** GitHub Actions workflow on every push to `main` (and on `v*` tags).
 - **Build locally on Windows:** Run `bridge-tray\build.bat`. It uses the built-in .NET Framework 4 compiler (`csc.exe`) with no installs required.
 
 ## System Tray Features
