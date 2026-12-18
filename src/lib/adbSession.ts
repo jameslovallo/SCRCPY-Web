@@ -189,9 +189,11 @@ export class ScrcpyVirtualDisplaySession {
         stayAwake: true,
         clipboardAutosync: false,
         onSessionSize: (width, height) => {
-          this.#videoWidth = width;
-          this.#videoHeight = height;
-          callbacks.onVideoSizeChange(width, height);
+          if (width > 0 && height > 0) {
+            this.#videoWidth = width;
+            this.#videoHeight = height;
+            callbacks.onVideoSizeChange(width, height);
+          }
         },
       });
 
@@ -212,6 +214,11 @@ export class ScrcpyVirtualDisplaySession {
               serverLogs.push(line);
               if (serverLogs.length > 30) {
                 serverLogs.shift();
+              }
+              if (line.includes("ERROR:") || line.includes("Exception")) {
+                console.error("[scrcpy-server]", line);
+              } else if (line.includes("WARN:")) {
+                console.warn("[scrcpy-server]", line);
               }
             },
           }),
@@ -296,7 +303,9 @@ export class ScrcpyVirtualDisplaySession {
 
     this.#lastRequestedResize = normalized;
     const message = createResizeDisplayMessage(normalized.width, normalized.height);
-    await this.#client.controller.write(message).catch(() => {});
+    await this.#client.controller.write(message).catch((err) => {
+      console.error("[scrcpy] resizeDisplay failed:", err);
+    });
   }
 
   async injectTouch(params: {
@@ -324,7 +333,9 @@ export class ScrcpyVirtualDisplaySession {
         actionButton: params.actionButton,
         buttons: params.buttons,
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("[scrcpy] injectTouch failed:", err);
+      });
   }
 
   async injectScroll(params: {
@@ -349,7 +360,9 @@ export class ScrcpyVirtualDisplaySession {
         scrollY: Math.max(-1, Math.min(1, params.scrollY)),
         buttons: params.buttons,
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("[scrcpy] injectScroll failed:", err);
+      });
   }
 
   async injectKeyCode(
@@ -370,7 +383,9 @@ export class ScrcpyVirtualDisplaySession {
         repeat,
         metaState,
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("[scrcpy] injectKeyCode failed:", err);
+      });
   }
 
   async pressNavKey(keyCode: AndroidKeyCode): Promise<void> {
@@ -384,7 +399,9 @@ export class ScrcpyVirtualDisplaySession {
       return;
     }
 
-    await controller.backOrScreenOn(action).catch(() => {});
+    await controller.backOrScreenOn(action).catch((err) => {
+      console.error("[scrcpy] backOrScreenOn failed:", err);
+    });
   }
 
   async expandNotificationPanel(): Promise<void> {
@@ -393,7 +410,9 @@ export class ScrcpyVirtualDisplaySession {
       return;
     }
 
-    await controller.expandNotificationPanel().catch(() => {});
+    await controller.expandNotificationPanel().catch((err) => {
+      console.error("[scrcpy] expandNotificationPanel failed:", err);
+    });
   }
 
   async dispose(): Promise<void> {

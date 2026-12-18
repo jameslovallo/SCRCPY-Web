@@ -163,32 +163,43 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const session = sessionRef.current;
     if (!session) return;
-    e.currentTarget.focus();
 
     // --mouse-bind=++bn: right (+), middle (+), 4th (b = backOrScreenOn), 5th (n = expandNotificationPanel)
     if (e.button === 3) {
       e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
       void session.backOrScreenOn(AndroidKeyEventAction.Down);
       return;
     }
     if (e.button === 4) {
       e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
       void session.expandNotificationPanel();
       return;
     }
 
     const coords = getVideoCoords(e);
     if (!coords) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors so touch injection still runs
+    }
+
+    const actionButton = getButtonFlag(e.button);
+    const buttons = (e.buttons & ~24) || actionButton;
 
     void session.injectTouch({
       action: AndroidMotionEventAction.Down,
       pointerX: coords.x,
       pointerY: coords.y,
       pressure: 1,
-      actionButton: getButtonFlag(e.button),
-      buttons: e.buttons & ~24,
+      actionButton,
+      buttons,
     });
+
+    e.currentTarget.focus({ preventScroll: true });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -223,8 +234,12 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
 
     const coords = getVideoCoords(e);
     if (!coords) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore pointer release errors
     }
 
     void session.injectTouch({
