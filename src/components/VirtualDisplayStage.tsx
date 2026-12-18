@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
-import { AdbDaemonWebUsbDevice } from "@yume-chan/adb-daemon-webusb";
 import {
   AndroidKeyCode,
   AndroidKeyEventAction,
   AndroidMotionEventAction,
   AndroidMotionEventButton,
 } from "@yume-chan/scrcpy";
-import { ArrowLeft, Circle, Square, Triangle, RotateCw } from "lucide-react";
+import { ArrowLeft, Circle, RotateCw, Square, Triangle } from "lucide-react";
 import {
   normalizeDisplaySize,
   ScrcpyVirtualDisplaySession,
+  type ConnectedDeviceTarget,
   type SessionPhase,
 } from "../lib/adbSession";
 import { getAndroidKeyMetaState, mapBrowserCodeToAndroidKeyCode } from "../lib/keyMap";
 
 interface VirtualDisplayStageProps {
-  device: AdbDaemonWebUsbDevice;
+  target: ConnectedDeviceTarget;
   onDisconnect: () => void;
 }
 
@@ -37,14 +37,21 @@ function getButtonFlag(button: number): AndroidMotionEventButton {
   }
 }
 
-export function VirtualDisplayStage({ device, onDisconnect }: VirtualDisplayStageProps) {
+export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStageProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<ScrcpyVirtualDisplaySession | null>(null);
   const resizeTimerRef = useRef<number | null>(null);
 
-  const [phase, setPhase] = useState<SessionPhase>("connecting-usb");
-  const [statusDetail, setStatusDetail] = useState<string>("Opening USB interface...");
+  const initialPhase: SessionPhase =
+    target.kind === "webusb" ? "connecting-usb" : "connecting-bridge";
+  const initialDetail =
+    target.kind === "webusb"
+      ? "Opening USB interface..."
+      : "Connecting via local ADB bridge...";
+
+  const [phase, setPhase] = useState<SessionPhase>(initialPhase);
+  const [statusDetail, setStatusDetail] = useState<string>(initialDetail);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [displaySize, setDisplaySize] = useState<{ width: number; height: number }>(() =>
     normalizeDisplaySize(
@@ -69,8 +76,12 @@ export function VirtualDisplayStage({ device, onDisconnect }: VirtualDisplayStag
 
     setDisplaySize(initialSize);
     setErrorMsg(null);
-    setPhase("connecting-usb");
-    setStatusDetail("Opening USB interface...");
+    setPhase(target.kind === "webusb" ? "connecting-usb" : "connecting-bridge");
+    setStatusDetail(
+      target.kind === "webusb"
+        ? "Opening USB interface..."
+        : "Connecting via local ADB bridge...",
+    );
 
     const session = new ScrcpyVirtualDisplaySession(initialSize);
     sessionRef.current = session;
@@ -78,7 +89,7 @@ export function VirtualDisplayStage({ device, onDisconnect }: VirtualDisplayStag
     let cancelled = false;
 
     session
-      .start(device, canvas, initialSize, {
+      .start(target, canvas, initialSize, {
         onPhaseChange(nextPhase, detail) {
           if (cancelled) return;
           setPhase(nextPhase);
@@ -105,7 +116,7 @@ export function VirtualDisplayStage({ device, onDisconnect }: VirtualDisplayStag
       sessionRef.current = null;
       void session.dispose();
     };
-  }, [device]);
+  }, [target]);
 
   useEffect(() => {
     return startSession();
@@ -271,7 +282,7 @@ export function VirtualDisplayStage({ device, onDisconnect }: VirtualDisplayStag
           </span>
 
           <span className="text-sm font-medium text-slate-100 truncate">
-            {device.name || "Android Device"}
+            {target.name || "Android Device"}
           </span>
 
           <span className="hidden sm:inline text-xs font-mono text-slate-400 whitespace-nowrap shrink-0">
@@ -345,7 +356,7 @@ export function VirtualDisplayStage({ device, onDisconnect }: VirtualDisplayStag
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
             <div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-blue-500 animate-spin mb-4" />
             <p className="text-sm font-medium text-slate-100">
-              {device.name || device.serial}
+              {target.name || target.serial}
             </p>
             <p className="mt-1.5 text-xs text-slate-400 max-w-sm">{statusDetail}</p>
           </div>

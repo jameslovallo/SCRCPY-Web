@@ -1,4 +1,4 @@
-import { Adb, AdbDaemonTransport } from "@yume-chan/adb";
+import { Adb, AdbDaemonTransport, type AdbServerClient } from "@yume-chan/adb";
 import { AdbDaemonWebUsbDevice } from "@yume-chan/adb-daemon-webusb";
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbScrcpyClient, AdbScrcpyExitedError } from "@yume-chan/adb-scrcpy";
@@ -20,8 +20,29 @@ import {
 import { ReadableStream, WritableStream } from "@yume-chan/stream-extra";
 import { AdbScrcpyOptions5_1, createResizeDisplayMessage } from "./scrcpy5_1";
 
+export type ConnectedDeviceTarget =
+  | {
+      kind: "webusb";
+      id: string;
+      name: string;
+      serial: string;
+      transportLabel: "USB";
+      device: AdbDaemonWebUsbDevice;
+    }
+  | {
+      kind: "server";
+      id: string;
+      name: string;
+      serial: string;
+      transportLabel: "USB" | "Wi-Fi";
+      state: AdbServerClient.ConnectionState;
+      client: AdbServerClient;
+      device: AdbServerClient.Device;
+    };
+
 export type SessionPhase =
   | "connecting-usb"
+  | "connecting-bridge"
   | "authenticating"
   | "pushing-server"
   | "starting-scrcpy"
@@ -80,39 +101,46 @@ export class ScrcpyVirtualDisplaySession {
   }
 
   async start(
-    device: AdbDaemonWebUsbDevice,
+    target: ConnectedDeviceTarget,
     canvas: HTMLCanvasElement,
     initialSize: VirtualDisplayDimensions,
     callbacks: ScrcpySessionCallbacks,
   ): Promise<void> {
     if (!WebCodecsVideoDecoder.isSupported) {
       throw new Error(
-        "WebCodecs VideoDecoder is not supported in this browser. Use a current Chromium-based browser over HTTPS or localhost.",
+        "WebCodecs VideoDecoder is not supported in this browser. Use a current Chromium or Firefox browser over HTTPS or localhost.",
       );
     }
 
-    let connection: Awaited<ReturnType<AdbDaemonWebUsbDevice["connect"]>> | undefined;
-
     try {
-      callbacks.onPhaseChange("connecting-usb", "Opening USB interface...");
-      connection = await device.connect();
-      if (this.#disposed) {
-        await connection.writable.close().catch(() => {});
-        return;
+      let adb: Adb;
+      if (target.kind === "webusb") {
+        callbacks.onPhaseChange("connecting-usb", "Opening USB interface...");
+        const connection = await target.device.connect();
+        if (this.#disposed) {
+          await connection.writable.close().catch(() => {});
+          return;
+        }
+
+        callbacks.onPhaseChange(
+          "authenticating",
+          "Authenticating ADB — accept the USB debugging prompt on your device if shown.",
+        );
+        const credentialStore = new AdbWebCredentialStore("ScrcpyWeb");
+        const transport = await AdbDaemonTransport.authenticate({
+          serial: target.device.serial,
+          connection,
+          credentialStore,
+        });
+
+        adb = new Adb(transport);
+      } else {
+        callbacks.onPhaseChange("connecting-bridge", "Connecting via local ADB bridge...");
+        adb = await target.client.createAdb({
+          transportId: target.device.transportId,
+        });
       }
 
-      callbacks.onPhaseChange(
-        "authenticating",
-        "Authenticating ADB — accept the USB debugging prompt on your device if shown.",
-      );
-      const credentialStore = new AdbWebCredentialStore("ScrcpyWeb");
-      const transport = await AdbDaemonTransport.authenticate({
-        serial: device.serial,
-        connection,
-        credentialStore,
-      });
-
-      const adb = new Adb(transport);
       this.#adb = adb;
 
       if (this.#disposed) {
@@ -153,6 +181,7 @@ export class ScrcpyVirtualDisplaySession {
         flexDisplay: true,
         vdDestroyContent: true,
         vdSystemDecorations: true,
+        tunnelForward: target.kind === "server",
         audio: false,
         videoCodec: "h264",
         videoBitRate: 8_000_000,
