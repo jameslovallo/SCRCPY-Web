@@ -8,7 +8,7 @@ if not exist "%CSC%" (
   exit /b 1
 )
 
-"%CSC%" /nologo /target:winexe /optimize+ /out:"%~dp0ScrcpyAdbBridge.exe" ^
+"%CSC%" /nologo /target:winexe /optimize+ /win32manifest:"%~dp0app.manifest" /out:"%~dp0ScrcpyAdbBridge.exe" ^
   /reference:System.dll ^
   /reference:System.Core.dll ^
   /reference:System.Drawing.dll ^

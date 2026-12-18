@@ -6,13 +6,25 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Scrcpy ADB Bridge")]
+[assembly: AssemblyDescription("Local loopback WebSocket bridge connecting browsers to system ADB (127.0.0.1:5037).")]
+[assembly: AssemblyConfiguration("")]
+[assembly: AssemblyCompany("SCRCPY-Web")]
+[assembly: AssemblyProduct("Scrcpy ADB Bridge")]
+[assembly: AssemblyCopyright("MIT License")]
+[assembly: AssemblyTrademark("")]
+[assembly: AssemblyCulture("")]
+[assembly: ComVisible(false)]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace ScrcpyAdbBridge
 {
@@ -523,8 +535,7 @@ namespace ScrcpyAdbBridge
 
     internal sealed class TrayApplicationContext : ApplicationContext
     {
-        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunValueName = "ScrcpyAdbBridge";
+        private const string StartupShortcutName = "Scrcpy ADB Bridge.lnk";
 
         private readonly BridgeConfig _config;
         private readonly SynchronizationContext _uiContext;
@@ -661,9 +672,7 @@ namespace ScrcpyAdbBridge
                     ProcessStartInfo psi = new ProcessStartInfo();
                     psi.FileName = adbPath;
                     psi.Arguments = "start-server";
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.WindowStyle = ProcessWindowStyle.Hidden;
+                    psi.UseShellExecute = true;
 
                     using (Process proc = Process.Start(psi))
                     {
@@ -699,16 +708,19 @@ namespace ScrcpyAdbBridge
             return "adb.exe";
         }
 
+        private static string GetStartupShortcutPath()
+        {
+            string startupDir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+            if (string.IsNullOrEmpty(startupDir)) return null;
+            return Path.Combine(startupDir, StartupShortcutName);
+        }
+
         private bool IsStartupEnabled()
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
-                {
-                    if (key == null) return false;
-                    object value = key.GetValue(RunValueName);
-                    return value != null;
-                }
+                string shortcutPath = GetStartupShortcutPath();
+                return !string.IsNullOrEmpty(shortcutPath) && File.Exists(shortcutPath);
             }
             catch
             {
@@ -719,27 +731,77 @@ namespace ScrcpyAdbBridge
         private void ToggleStartup()
         {
             bool next = !_startupItem.Checked;
+            object shell = null;
+            object shortcut = null;
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+                string shortcutPath = GetStartupShortcutPath();
+                if (string.IsNullOrEmpty(shortcutPath))
                 {
-                    if (key != null)
-                    {
-                        if (next)
-                        {
-                            key.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\"");
-                        }
-                        else
-                        {
-                            key.DeleteValue(RunValueName, false);
-                        }
-                    }
+                    throw new InvalidOperationException("Startup folder is unavailable.");
                 }
+
+                if (next)
+                {
+                    Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                    if (shellType == null)
+                    {
+                        throw new InvalidOperationException("Windows Script Host is unavailable.");
+                    }
+                    shell = Activator.CreateInstance(shellType);
+                    shortcut = shellType.InvokeMember(
+                        "CreateShortcut",
+                        BindingFlags.InvokeMethod,
+                        null,
+                        shell,
+                        new object[] { shortcutPath });
+                    Type shortcutType = shortcut.GetType();
+                    shortcutType.InvokeMember(
+                        "TargetPath",
+                        BindingFlags.SetProperty,
+                        null,
+                        shortcut,
+                        new object[] { Application.ExecutablePath });
+                    shortcutType.InvokeMember(
+                        "WorkingDirectory",
+                        BindingFlags.SetProperty,
+                        null,
+                        shortcut,
+                        new object[] { Path.GetDirectoryName(Application.ExecutablePath) });
+                    shortcutType.InvokeMember(
+                        "Description",
+                        BindingFlags.SetProperty,
+                        null,
+                        shortcut,
+                        new object[] { "Local WebSocket bridge for Scrcpy Web" });
+                    shortcutType.InvokeMember(
+                        "Save",
+                        BindingFlags.InvokeMethod,
+                        null,
+                        shortcut,
+                        null);
+                }
+                else if (File.Exists(shortcutPath))
+                {
+                    File.Delete(shortcutPath);
+                }
+
                 _startupItem.Checked = next;
             }
             catch (Exception ex)
             {
                 ShowBalloon("Startup setting failed", ex.Message, ToolTipIcon.Warning);
+            }
+            finally
+            {
+                if (shortcut != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shortcut); } catch { }
+                }
+                if (shell != null)
+                {
+                    try { Marshal.FinalReleaseComObject(shell); } catch { }
+                }
             }
         }
 
