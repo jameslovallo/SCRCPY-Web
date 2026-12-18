@@ -18,6 +18,12 @@ import {
   WebGLVideoFrameRenderer,
 } from "@yume-chan/scrcpy-decoder-webcodecs";
 import { ReadableStream, WritableStream } from "@yume-chan/stream-extra";
+import {
+  getHidModifierBit,
+  HID_KEYBOARD_REPORT_DESC,
+  mapBrowserCodeToHidUsage,
+  UHID_KEYBOARD_ID,
+} from "./keyMap";
 import { AdbScrcpyOptions5_1, createResizeDisplayMessage } from "./scrcpy5_1";
 
 export type ConnectedDeviceTarget =
@@ -85,6 +91,9 @@ export class ScrcpyVirtualDisplaySession {
   #videoWidth: number;
   #videoHeight: number;
   #lastRequestedResize: VirtualDisplayDimensions;
+  #hidModifiers = 0;
+  #hidKeys = new Set<number>();
+  #uhidCreated = false;
 
   constructor(initialSize: VirtualDisplayDimensions) {
     this.#videoWidth = initialSize.width;
@@ -224,6 +233,29 @@ export class ScrcpyVirtualDisplaySession {
           }),
         )
         .catch(() => {});
+
+      if (options.uHidOutput) {
+        options.uHidOutput
+          .pipeTo(new WritableStream({ write() {} }))
+          .catch(() => {});
+      }
+
+      if (client.controller) {
+        await client.controller
+          .uHidCreate({
+            id: UHID_KEYBOARD_ID,
+            vendorId: 0,
+            productId: 0,
+            name: "scrcpy",
+            data: HID_KEYBOARD_REPORT_DESC,
+          })
+          .then(() => {
+            this.#uhidCreated = true;
+          })
+          .catch((err) => {
+            console.error("[scrcpy] uHidCreate failed:", err);
+          });
+      }
 
       const videoStream = await client.videoStream;
       const renderer = WebGLVideoFrameRenderer.isSupported
@@ -415,6 +447,70 @@ export class ScrcpyVirtualDisplaySession {
     });
   }
 
+  async #sendHidReport(): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed || !this.#uhidCreated) {
+      return;
+    }
+
+    const report = new Uint8Array(8);
+    report[0] = this.#hidModifiers;
+    let i = 2;
+    for (const usage of this.#hidKeys) {
+      if (i >= 8) break;
+      report[i++] = usage;
+    }
+
+    await controller
+      .uHidInput({
+        id: UHID_KEYBOARD_ID,
+        data: report,
+      })
+      .catch((err) => {
+        console.error("[scrcpy] uHidInput failed:", err);
+      });
+  }
+
+  sendHidKey(code: string, pressed: boolean): boolean {
+    if (!this.#uhidCreated || this.#disposed) {
+      return false;
+    }
+
+    const modBit = getHidModifierBit(code);
+    if (modBit !== undefined) {
+      const next = pressed ? this.#hidModifiers | modBit : this.#hidModifiers & ~modBit;
+      if (next !== this.#hidModifiers) {
+        this.#hidModifiers = next;
+        void this.#sendHidReport();
+      }
+      return true;
+    }
+
+    const usage = mapBrowserCodeToHidUsage(code);
+    if (usage === undefined) {
+      return false;
+    }
+
+    if (pressed) {
+      if (!this.#hidKeys.has(usage) && this.#hidKeys.size < 6) {
+        this.#hidKeys.add(usage);
+        void this.#sendHidReport();
+      }
+    } else if (this.#hidKeys.delete(usage)) {
+      void this.#sendHidReport();
+    }
+    return true;
+  }
+
+  releaseAllHidKeys(): void {
+    if (this.#hidModifiers === 0 && this.#hidKeys.size === 0) {
+      return;
+    }
+    this.#hidModifiers = 0;
+    this.#hidKeys.clear();
+    void this.#sendHidReport();
+  }
+
   async dispose(): Promise<void> {
     if (this.#disposed) {
       return;
@@ -429,6 +525,10 @@ export class ScrcpyVirtualDisplaySession {
     this.#decoder = undefined;
 
     if (this.#client) {
+      if (this.#uhidCreated && this.#client.controller) {
+        this.#uhidCreated = false;
+        await this.#client.controller.uHidDestroy(UHID_KEYBOARD_ID).catch(() => {});
+      }
       await this.#client.close().catch(() => {});
       this.#client = undefined;
     }

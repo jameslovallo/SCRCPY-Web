@@ -12,7 +12,12 @@ import {
   type ConnectedDeviceTarget,
   type SessionPhase,
 } from "../lib/adbSession";
-import { getAndroidKeyMetaState, mapBrowserCodeToAndroidKeyCode } from "../lib/keyMap";
+import {
+  getAndroidKeyMetaState,
+  getHidModifierBit,
+  mapBrowserCodeToAndroidKeyCode,
+  mapBrowserCodeToHidUsage,
+} from "../lib/keyMap";
 
 interface VirtualDisplayStageProps {
   target: ConnectedDeviceTarget;
@@ -272,38 +277,81 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
     });
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
-    const session = sessionRef.current;
-    if (!session) return;
-
-    const androidCode = mapBrowserCodeToAndroidKeyCode(e.code);
-    if (androidCode !== undefined) {
-      e.preventDefault();
-      void session.injectKeyCode(
-        AndroidKeyEventAction.Down,
-        androidCode,
-        getAndroidKeyMetaState(e.nativeEvent),
-        e.repeat ? 1 : 0,
-      );
-    }
-  };
-
-  const handleKeyUp = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
-    const session = sessionRef.current;
-    if (!session) return;
-
-    const androidCode = mapBrowserCodeToAndroidKeyCode(e.code);
-    if (androidCode !== undefined) {
-      e.preventDefault();
-      void session.injectKeyCode(
-        AndroidKeyEventAction.Up,
-        androidCode,
-        getAndroidKeyMetaState(e.nativeEvent),
-      );
-    }
-  };
-
   const isStreaming = phase === "streaming";
+
+  // Capture keyboard by default (-K / --keyboard=uhid) while streaming
+  useEffect(() => {
+    if (!isStreaming) return;
+    canvasRef.current?.focus({ preventScroll: true });
+
+    const passthroughCodes = new Set(["F5", "F11", "F12"]);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const session = sessionRef.current;
+      if (!session || passthroughCodes.has(e.code)) return;
+
+      if (session.sendHidKey(e.code, true)) {
+        e.preventDefault();
+        return;
+      }
+
+      if (getHidModifierBit(e.code) !== undefined || mapBrowserCodeToHidUsage(e.code) !== undefined) {
+        const androidCode = mapBrowserCodeToAndroidKeyCode(e.code);
+        if (androidCode !== undefined) {
+          e.preventDefault();
+          void session.injectKeyCode(
+            AndroidKeyEventAction.Down,
+            androidCode,
+            getAndroidKeyMetaState(e),
+            e.repeat ? 1 : 0,
+          );
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const session = sessionRef.current;
+      if (!session || passthroughCodes.has(e.code)) return;
+
+      if (session.sendHidKey(e.code, false)) {
+        e.preventDefault();
+        return;
+      }
+
+      const androidCode = mapBrowserCodeToAndroidKeyCode(e.code);
+      if (androidCode !== undefined) {
+        e.preventDefault();
+        void session.injectKeyCode(
+          AndroidKeyEventAction.Up,
+          androidCode,
+          getAndroidKeyMetaState(e),
+        );
+      }
+    };
+
+    const releaseAll = () => {
+      sessionRef.current?.releaseAllHidKeys();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") {
+        releaseAll();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", releaseAll);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", releaseAll);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      releaseAll();
+    };
+  }, [isStreaming]);
 
   return (
     <main
@@ -322,8 +370,6 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
         onMouseUp={preventAuxMouseDefault}
         onAuxClick={preventAuxMouseDefault}
         onWheel={handleWheel}
-        onKeyDown={handleKeyDown}
-        onKeyUp={handleKeyUp}
         onContextMenu={(e) => e.preventDefault()}
         className={`max-w-full max-h-full outline-none touch-none ${
           isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"
