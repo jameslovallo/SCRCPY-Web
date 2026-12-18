@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Download, LayoutGrid, Plus, Smartphone, Usb, Wifi } from "lucide-react";
 import {
   pickPreferredConnection,
@@ -44,6 +44,15 @@ export function DeviceList({
   const showWebUsbWarning = mode === "webusb" && !isWebUsbSupported;
   const showWebCodecsWarning = !isWebCodecsSupported;
   const [expandedApps, setExpandedApps] = useState<Set<string>>(() => new Set());
+  const hasOpenedFirstDeviceRef = useRef(false);
+
+  useEffect(() => {
+    if (hasOpenedFirstDeviceRef.current || devices.length === 0) {
+      return;
+    }
+    hasOpenedFirstDeviceRef.current = true;
+    setExpandedApps(new Set([devices[0].id]));
+  }, [devices]);
 
   const toggleApps = (deviceId: string) => {
     setExpandedApps((prev) => {
@@ -225,7 +234,7 @@ export function DeviceList({
                   {appsOpen && (
                     <div
                       id={appsPanelId}
-                      className="border-t border-slate-800/80 bg-[#0E1420] px-5 py-4"
+                      className="border-t border-slate-800/80 bg-[#0E1420] px-5 pt-4"
                     >
                       <DeviceAppsPanel target={preferredConnection ?? connections[0]} />
                     </div>
