@@ -1,0 +1,185 @@
+﻿2026-12-18T16:05:16.1164495Z Current runner version: '2.338.2'
+2026-12-18T16:05:16.1185666Z ##[group]Runner Image Provisioner
+2026-12-18T16:05:16.1186370Z Hosted Compute Agent
+2026-12-18T16:05:16.1186856Z Version: 20261207.648
+2026-12-18T16:05:16.1187444Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-18T16:05:16.1188027Z Build Date: 2026-12-07T12:11:09Z
+2026-12-18T16:05:16.1188563Z Worker ID: {717366d2-a091-4a4a-8484-e821ad6957f3}
+2026-12-18T16:05:16.1189181Z Region: westus3
+2026-12-18T16:05:16.1189929Z Cloud: Azure
+2026-12-18T16:05:16.1190464Z ##[endgroup]
+2026-12-18T16:05:16.1191623Z ##[group]Operating System
+2026-12-18T16:05:16.1192232Z Ubuntu
+2026-12-18T16:05:16.1192734Z 26.04.1
+2026-12-18T16:05:16.1193163Z LTS
+2026-12-18T16:05:16.1193646Z ##[endgroup]
+2026-12-18T16:05:16.1194105Z ##[group]Runner Image
+2026-12-18T16:05:16.1194588Z Image: ubuntu-26.04
+2026-12-18T16:05:16.1195086Z Version: 20261214.36.1
+2026-12-18T16:05:16.1196196Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-18T16:05:16.1197640Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2026-12-18T16:05:16.1198433Z ##[endgroup]
+2026-12-18T16:05:16.1199917Z ##[group]GITHUB_TOKEN Permissions
+2026-12-18T16:05:16.1201732Z Contents: read
+2026-12-18T16:05:16.1202328Z Metadata: read
+2026-12-18T16:05:16.1202782Z Pages: write
+2026-12-18T16:05:16.1203254Z ##[endgroup]
+2026-12-18T16:05:16.1204899Z Secret source: Actions
+2026-12-18T16:05:16.1205753Z Cache mode: write
+2026-12-18T16:05:16.1206322Z Prepare workflow directory
+2026-12-18T16:05:16.1463470Z Prepare all required actions
+2026-12-18T16:05:16.1530593Z Getting action download info
+2026-12-18T16:05:16.5382895Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-18T16:05:16.9163673Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-18T16:05:17.0727481Z Download action repository 'actions/upload-pages-artifact@v3' (SHA:56afc609e74202658d3ffba0e8f6dda462b719fa)
+2026-12-18T16:05:17.3974934Z Getting action download info
+2026-12-18T16:05:17.6273248Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-18T16:05:17.8846411Z Complete job name: build
+2026-12-18T16:05:17.9661724Z ##[group]Run actions/checkout@v4
+2026-12-18T16:05:17.9662876Z with:
+2026-12-18T16:05:17.9663644Z   repository: jameslovallo/SCRCPY-Web
+2026-12-18T16:05:17.9671782Z   token: ***
+2026-12-18T16:05:17.9672555Z   ssh-strict: true
+2026-12-18T16:05:17.9673317Z   ssh-user: git
+2026-12-18T16:05:17.9674094Z   persist-credentials: true
+2026-12-18T16:05:17.9674937Z   clean: true
+2026-12-18T16:05:17.9675718Z   sparse-checkout-cone-mode: true
+2026-12-18T16:05:17.9676632Z   fetch-depth: 1
+2026-12-18T16:05:17.9677392Z   fetch-tags: false
+2026-12-18T16:05:17.9678172Z   show-progress: true
+2026-12-18T16:05:17.9678954Z   lfs: false
+2026-12-18T16:05:17.9679871Z   submodules: false
+2026-12-18T16:05:17.9680700Z   set-safe-directory: true
+2026-12-18T16:05:17.9681591Z   allow-unsafe-pr-checkout: false
+2026-12-18T16:05:17.9682859Z ##[endgroup]
+2026-12-18T16:05:18.0536665Z Syncing repository: jameslovallo/SCRCPY-Web
+2026-12-18T16:05:18.0540539Z ##[group]Getting Git version info
+2026-12-18T16:05:18.0542635Z Working directory is '/home/runner/work/SCRCPY-Web/SCRCPY-Web'
+2026-12-18T16:05:18.0545091Z [command]/usr/bin/git version
+2026-12-18T16:05:18.1943293Z git version 2.56.1
+2026-12-18T16:05:18.1961379Z ##[endgroup]
+2026-12-18T16:05:18.1975076Z Temporarily overriding HOME='/home/runner/work/_temp/c725fbf4-a618-4269-b585-efcfddf59600' before making global git config changes
+2026-12-18T16:05:18.1979035Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-18T16:05:18.1982612Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/SCRCPY-Web/SCRCPY-Web
+2026-12-18T16:05:18.2037327Z Deleting the contents of '/home/runner/work/SCRCPY-Web/SCRCPY-Web'
+2026-12-18T16:05:18.2041112Z ##[group]Initializing the repository
+2026-12-18T16:05:18.2044278Z [command]/usr/bin/git init /home/runner/work/SCRCPY-Web/SCRCPY-Web
+2026-12-18T16:05:18.2302657Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-18T16:05:18.2304651Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-18T16:05:18.2306411Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-18T16:05:18.2307881Z hint: call:
+2026-12-18T16:05:18.2308793Z hint:
+2026-12-18T16:05:18.2310058Z hint: 	git config --global init.defaultBranch <name>
+2026-12-18T16:05:18.2311718Z hint:
+2026-12-18T16:05:18.2313361Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-18T16:05:18.2316013Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-18T16:05:18.2318096Z hint:
+2026-12-18T16:05:18.2319329Z hint: 	git branch -m <name>
+2026-12-18T16:05:18.2320854Z hint:
+2026-12-18T16:05:18.2322709Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-18T16:05:18.2325579Z Initialized empty Git repository in /home/runner/work/SCRCPY-Web/SCRCPY-Web/.git/
+2026-12-18T16:05:18.2330005Z [command]/usr/bin/git remote add origin https://github.com/jameslovallo/SCRCPY-Web
+2026-12-18T16:05:18.2373342Z ##[endgroup]
+2026-12-18T16:05:18.2375349Z ##[group]Disabling automatic garbage collection
+2026-12-18T16:05:18.2376903Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-18T16:05:18.2405325Z ##[endgroup]
+2026-12-18T16:05:18.2406572Z ##[group]Setting up auth
+2026-12-18T16:05:18.2411300Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-18T16:05:18.2441734Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-18T16:05:18.3385759Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-18T16:05:18.3418622Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-18T16:05:18.3658978Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-18T16:05:18.3691722Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-18T16:05:18.3946104Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-18T16:05:18.3981786Z ##[endgroup]
+2026-12-18T16:05:18.3983199Z ##[group]Fetching the repository
+2026-12-18T16:05:18.3990442Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +4e61286bc0cb36783b86c51b7abad00b3fd362c2:refs/remotes/origin/main
+2026-12-18T16:05:19.0180416Z From https://github.com/jameslovallo/SCRCPY-Web
+2026-12-18T16:05:19.0183047Z  * [new ref]         4e61286bc0cb36783b86c51b7abad00b3fd362c2 -> origin/main
+2026-12-18T16:05:19.0187153Z ##[endgroup]
+2026-12-18T16:05:19.0188934Z ##[group]Determining the checkout info
+2026-12-18T16:05:19.0191263Z ##[endgroup]
+2026-12-18T16:05:19.0192984Z [command]/usr/bin/git sparse-checkout disable
+2026-12-18T16:05:19.0322976Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-18T16:05:19.0403265Z ##[group]Checking out the ref
+2026-12-18T16:05:19.0406967Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-18T16:05:19.0506198Z Switched to a new branch 'main'
+2026-12-18T16:05:19.0509174Z branch 'main' set up to track 'origin/main'.
+2026-12-18T16:05:19.0515377Z ##[endgroup]
+2026-12-18T16:05:19.0555221Z [command]/usr/bin/git log -1 --format=%H
+2026-12-18T16:05:19.0578041Z 4e61286bc0cb36783b86c51b7abad00b3fd362c2
+2026-12-18T16:05:19.0963009Z ##[group]Run actions/setup-node@v4
+2026-12-18T16:05:19.0964132Z with:
+2026-12-18T16:05:19.0964798Z   node-version: 22
+2026-12-18T16:05:19.0965524Z   always-auth: false
+2026-12-18T16:05:19.0966257Z   check-latest: false
+2026-12-18T16:05:19.0973833Z   token: ***
+2026-12-18T16:05:19.0974529Z ##[endgroup]
+2026-12-18T16:05:19.2212401Z Found in cache @ /opt/hostedtoolcache/node/22.24.0/x64
+2026-12-18T16:05:19.2215738Z (node:2113) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-18T16:05:19.2219306Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-18T16:05:19.2222134Z ##[group]Environment details
+2026-12-18T16:05:20.4772720Z node: v22.24.0
+2026-12-18T16:05:20.4773327Z npm: 10.9.9
+2026-12-18T16:05:20.4773603Z yarn: 1.22.22
+2026-12-18T16:05:20.4774527Z ##[endgroup]
+2026-12-18T16:05:20.4925429Z ##[group]Run if [ -f package-lock.json ]; then
+2026-12-18T16:05:20.4925811Z [36;1mif [ -f package-lock.json ]; then[0m
+2026-12-18T16:05:20.4926094Z [36;1m  npm ci[0m
+2026-12-18T16:05:20.4926274Z [36;1melse[0m
+2026-12-18T16:05:20.4926453Z [36;1m  npm install[0m
+2026-12-18T16:05:20.4926652Z [36;1mfi[0m
+2026-12-18T16:05:20.4971096Z shell: /usr/bin/bash -e {0}
+2026-12-18T16:05:20.4971354Z ##[endgroup]
+2026-12-18T16:05:35.2652061Z npm error code ERESOLVE
+2026-12-18T16:05:35.2652785Z npm error ERESOLVE could not resolve
+2026-12-18T16:05:35.2653173Z npm error
+2026-12-18T16:05:35.2653568Z npm error While resolving: vite@8.4.4
+2026-12-18T16:05:35.2654018Z npm error Found: esbuild@0.25.12
+2026-12-18T16:05:35.2654458Z npm error node_modules/esbuild
+2026-12-18T16:05:35.2654961Z npm error   dev esbuild@"^0.25.0" from the root project
+2026-12-18T16:05:35.2655404Z npm error
+2026-12-18T16:05:35.2655778Z npm error Could not resolve dependency:
+2026-12-18T16:05:35.2656448Z npm error peerOptional esbuild@"^0.27.0 || ^0.28.0" from vite@8.4.4
+2026-12-18T16:05:35.2656945Z npm error node_modules/vite
+2026-12-18T16:05:35.2657288Z npm error   vite@"^8.3.0" from the root project
+2026-12-18T16:05:35.2657714Z npm error   peer vite@"^5.2.0 || ^6 || ^7 || ^8" from @tailwindcss/vite@4.3.5
+2026-12-18T16:05:35.2658076Z npm error   node_modules/@tailwindcss/vite
+2026-12-18T16:05:35.2658440Z npm error     @tailwindcss/vite@"^4.3.3" from the root project
+2026-12-18T16:05:35.2658794Z npm error   1 more (@vitejs/plugin-react)
+2026-12-18T16:05:35.2659034Z npm error
+2026-12-18T16:05:35.2659336Z npm error Conflicting peer dependency: esbuild@0.28.2
+2026-12-18T16:05:35.2659900Z npm error node_modules/esbuild
+2026-12-18T16:05:35.2660287Z npm error   peerOptional esbuild@"^0.27.0 || ^0.28.0" from vite@8.4.4
+2026-12-18T16:05:35.2660609Z npm error   node_modules/vite
+2026-12-18T16:05:35.2660905Z npm error     vite@"^8.3.0" from the root project
+2026-12-18T16:05:35.2661359Z npm error     peer vite@"^5.2.0 || ^6 || ^7 || ^8" from @tailwindcss/vite@4.3.5
+2026-12-18T16:05:35.2661722Z npm error     node_modules/@tailwindcss/vite
+2026-12-18T16:05:35.2662076Z npm error       @tailwindcss/vite@"^4.3.3" from the root project
+2026-12-18T16:05:35.2662424Z npm error     1 more (@vitejs/plugin-react)
+2026-12-18T16:05:35.2662667Z npm error
+2026-12-18T16:05:35.2662948Z npm error Fix the upstream dependency conflict, or retry
+2026-12-18T16:05:35.2663321Z npm error this command with --force or --legacy-peer-deps
+2026-12-18T16:05:35.2663811Z npm error to accept an incorrect (and potentially broken) dependency resolution.
+2026-12-18T16:05:35.2664145Z npm error
+2026-12-18T16:05:35.2664317Z npm error
+2026-12-18T16:05:35.2664530Z npm error For a full report see:
+2026-12-18T16:05:35.2664915Z npm error /home/runner/.npm/_logs/2026-12-18T16_05_20_559Z-eresolve-report.txt
+2026-12-18T16:05:35.2684279Z npm error A complete log of this run can be found in: /home/runner/.npm/_logs/2026-12-18T16_05_20_559Z-debug-0.log
+2026-12-18T16:05:35.3110519Z ##[error]Process completed with exit code 1.
+2026-12-18T16:05:35.3232176Z Post job cleanup.
+2026-12-18T16:05:35.3932249Z [command]/usr/bin/git version
+2026-12-18T16:05:35.3971753Z git version 2.56.1
+2026-12-18T16:05:35.3997727Z Temporarily overriding HOME='/home/runner/work/_temp/968b4940-d7b2-4c7d-ac9e-da0b17a12938' before making global git config changes
+2026-12-18T16:05:35.3999002Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-18T16:05:35.4002499Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/SCRCPY-Web/SCRCPY-Web
+2026-12-18T16:05:35.4037087Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-18T16:05:35.4068316Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-18T16:05:35.4337595Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-18T16:05:35.4361110Z http.https://github.com/.extraheader
+2026-12-18T16:05:35.4370768Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-18T16:05:35.4413430Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-18T16:05:35.4710790Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-18T16:05:35.4758443Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-18T16:05:35.5168219Z Cleaning up orphan processes
+2026-12-18T16:05:35.5481381Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
