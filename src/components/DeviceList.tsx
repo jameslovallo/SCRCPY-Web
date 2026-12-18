@@ -1,13 +1,18 @@
 import { useState } from "react";
 import { ChevronRight, Download, LayoutGrid, Plus, Smartphone, Usb, Wifi } from "lucide-react";
-import type { ConnectedDeviceTarget } from "../lib/adbSession";
+import {
+  isConnectionReady,
+  pickPreferredConnection,
+  type DeviceConnectionTarget,
+  type DeviceGroup,
+} from "../lib/adbSession";
 import { DeviceAppsPanel } from "./DeviceAppsPanel";
 
 export type ConnectionMode = "webusb" | "server";
 
 interface DeviceListProps {
   mode: ConnectionMode;
-  devices: readonly ConnectedDeviceTarget[];
+  devices: readonly DeviceGroup[];
   isWebUsbSupported: boolean;
   isWebCodecsSupported: boolean;
   isPairing: boolean;
@@ -15,7 +20,7 @@ interface DeviceListProps {
   errorMessage: string | null;
   onModeChange: (mode: ConnectionMode) => void;
   onPairDevice: () => void;
-  onSelectDevice: (target: ConnectedDeviceTarget) => void;
+  onSelectDevice: (target: DeviceConnectionTarget) => void;
 }
 
 const TRAY_DOWNLOAD_URL =
@@ -144,18 +149,31 @@ export function DeviceList({
 
         {devices.length > 0 ? (
           <div className="border border-slate-700/70 rounded-2xl bg-gradient-to-b from-[#161F2E] to-[#121926] ring-1 ring-white/[0.04] shadow-xl shadow-black/40 divide-y divide-slate-800/80 overflow-hidden">
-            {devices.map((target) => {
-              const ready = target.kind === "webusb" || target.state === "device";
-              const appsOpen = expandedApps.has(target.id);
-              const appsPanelId = `device-apps-${target.id}`;
+            {devices.map((device) => {
+              const connections = device.connections;
+              const singleConnection = connections.length === 1 ? connections[0] : null;
+              const preferredConnection = pickPreferredConnection(connections);
+              const hasUnauthorized = connections.some(
+                (connection) =>
+                  connection.kind === "server" && connection.state === "unauthorized",
+              );
+              const isWireless = connections.some(
+                (connection) => connection.transportLabel === "Wi-Fi",
+              );
+              const appsOpen = expandedApps.has(device.id);
+              const appsPanelId = `device-apps-${device.id}`;
 
               return (
-                <div key={target.id}>
-                  <div className="flex items-center gap-3 px-5 py-4 transition-colors hover:bg-slate-800/45">
+                <div key={device.id}>
+                  <div className="flex items-center gap-2 px-5 py-4 transition-colors hover:bg-slate-800/45">
                     <button
                       type="button"
-                      onClick={() => onSelectDevice(target)}
-                      disabled={!isWebCodecsSupported || !ready}
+                      onClick={() => {
+                        if (preferredConnection) {
+                          onSelectDevice(preferredConnection);
+                        }
+                      }}
+                      disabled={!isWebCodecsSupported || !preferredConnection}
                       className="group flex min-w-0 flex-1 items-center justify-between gap-4 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-55 disabled:cursor-not-allowed"
                     >
                       <div className="flex items-center gap-4 min-w-0">
@@ -164,9 +182,9 @@ export function DeviceList({
                         </div>
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="text-sm font-medium text-slate-100 truncate">
-                            {target.name || "Android Device"}
+                            {device.name || "Android Device"}
                           </span>
-                          {target.transportLabel === "Wi-Fi" && (
+                          {isWireless && (
                             <Wifi
                               className="w-3.5 h-3.5 shrink-0 text-slate-400"
                               aria-label="Wi-Fi"
@@ -175,24 +193,60 @@ export function DeviceList({
                         </span>
                       </div>
 
-                      {ready ? (
+                      {preferredConnection ? (
                         <span className="inline-flex items-center gap-1 text-sm font-medium leading-none text-blue-400 group-hover:text-blue-300 whitespace-nowrap shrink-0">
                           <span>Connect</span>
                           <ChevronRight className="w-4 h-4 shrink-0 translate-y-px" />
                         </span>
                       ) : (
                         <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
-                          {target.kind === "server" && target.state === "unauthorized"
-                            ? "Approve on device"
-                            : "Unavailable"}
+                          {hasUnauthorized ? "Approve on device" : "Unavailable"}
                         </span>
                       )}
                     </button>
 
+                    {!singleConnection && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        {connections.map((connection) => {
+                          const connectionReady = isConnectionReady(connection);
+                          const isPreferred = connection.id === preferredConnection?.id;
+                          const label = connection.transportLabel;
+                          const detail = connectionReady
+                            ? `Connect ${label === "USB" ? "with" : "over"} ${label}`
+                            : connection.kind === "server" &&
+                                connection.state === "unauthorized"
+                              ? `${label}: approve on device`
+                              : `${label}: unavailable`;
+                          return (
+                            <button
+                              key={connection.id}
+                              type="button"
+                              onClick={() => onSelectDevice(connection)}
+                              disabled={!isWebCodecsSupported || !connectionReady}
+                              title={detail}
+                              aria-label={detail}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40 ${
+                                isPreferred
+                                  ? "border-blue-500/60 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
+                                  : "border-slate-700/70 bg-slate-900/60 text-slate-200 hover:border-blue-500/60 hover:bg-blue-500/15 hover:text-blue-200"
+                              }`}
+                            >
+                              {connection.transportLabel === "USB" ? (
+                                <Usb className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <Wifi className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => toggleApps(target.id)}
-                      disabled={!ready}
+                      onClick={() => toggleApps(device.id)}
+                      disabled={!preferredConnection}
                       aria-label={appsOpen ? "Hide installed apps" : "Show installed apps"}
                       aria-expanded={appsOpen}
                       aria-controls={appsPanelId}
@@ -212,7 +266,7 @@ export function DeviceList({
                       id={appsPanelId}
                       className="border-t border-slate-800/80 bg-[#0E1420] px-5 py-4"
                     >
-                      <DeviceAppsPanel target={target} />
+                      <DeviceAppsPanel target={preferredConnection ?? connections[0]} />
                     </div>
                   )}
                 </div>

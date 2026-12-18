@@ -2,7 +2,7 @@ import { Adb, AdbDaemonTransport } from "@yume-chan/adb";
 import { AdbDaemonWebUsbDevice } from "@yume-chan/adb-daemon-webusb";
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { ReadableStream } from "@yume-chan/stream-extra";
-import type { ConnectedDeviceTarget } from "./adbSession";
+import type { DeviceConnectionTarget } from "./adbSession";
 
 /**
  * The on-device helper is built from helper/src/com/scrcpyweb/apphelper/AppHelper.java
@@ -63,7 +63,7 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
-async function openAdb(target: ConnectedDeviceTarget): Promise<Adb> {
+async function openAdb(target: DeviceConnectionTarget): Promise<Adb> {
   if (target.kind === "webusb") {
     const connection = await target.device.connect();
     try {
@@ -186,7 +186,7 @@ function parseLaunchableApps(output: string): InstalledApp[] {
 }
 
 export async function openInstalledAppsSession(
-  target: ConnectedDeviceTarget,
+  target: DeviceConnectionTarget,
   signal?: AbortSignal,
 ): Promise<InstalledAppsSession> {
   throwIfAborted(signal);

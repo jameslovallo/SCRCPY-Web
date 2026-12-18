@@ -7,7 +7,13 @@ import {
 import { WebCodecsVideoDecoder } from "@yume-chan/scrcpy-decoder-webcodecs";
 import { DeviceList, type ConnectionMode } from "./components/DeviceList";
 import { VirtualDisplayStage } from "./components/VirtualDisplayStage";
-import { dedupeDeviceTargets, type ConnectedDeviceTarget } from "./lib/adbSession";
+import {
+  dedupeDeviceTargets,
+  pickPreferredConnection,
+  type DeviceConnectionTarget,
+  type DeviceGroup,
+} from "./lib/adbSession";
+import { getCanonicalDeviceSerial, isWirelessSerial } from "./lib/deviceId";
 import {
   DEVICE_QUERY_PARAM,
   readLaunchParams,
@@ -60,9 +66,9 @@ export default function App() {
   const isWebCodecsSupported = WebCodecsVideoDecoder.isSupported;
 
   const [mode, setMode] = useState<ConnectionMode>(() => getInitialMode(isWebUsbSupported));
-  const [webUsbDevices, setWebUsbDevices] = useState<readonly ConnectedDeviceTarget[]>([]);
-  const [serverDevices, setServerDevices] = useState<readonly ConnectedDeviceTarget[]>([]);
-  const [selectedTarget, setSelectedTarget] = useState<ConnectedDeviceTarget | null>(null);
+  const [webUsbDevices, setWebUsbDevices] = useState<readonly DeviceGroup[]>([]);
+  const [serverDevices, setServerDevices] = useState<readonly DeviceGroup[]>([]);
+  const [selectedTarget, setSelectedTarget] = useState<DeviceConnectionTarget | null>(null);
   const [launchParams, setLaunchParams] = useState<LaunchParams>(() => readLaunchParams());
   const [isPairing, setIsPairing] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<"disconnected" | "connecting" | "connected">(
@@ -102,11 +108,12 @@ export default function App() {
 
     const mapDevices = (
       list: readonly AdbDaemonWebUsbDevice[],
-    ): ConnectedDeviceTarget[] =>
+    ): DeviceGroup[] =>
       dedupeDeviceTargets(
         list.map((device) => ({
           kind: "webusb",
           id: `webusb:${device.serial}`,
+          deviceId: getCanonicalDeviceSerial(device.serial),
           name: device.name || "Android Device",
           serial: device.serial,
           transportLabel: "USB",
@@ -128,7 +135,9 @@ export default function App() {
           setWebUsbDevices(mapped);
           setSelectedTarget((prev) => {
             if (!prev || prev.kind !== "webusb") return prev;
-            const stillPresent = mapped.some((d) => d.id === prev.id);
+            const stillPresent = mapped.some((group) =>
+              group.connections.some((connection) => connection.id === prev.id),
+            );
             return stillPresent ? prev : null;
           });
         });
@@ -198,14 +207,15 @@ export default function App() {
 
       const mapServerDevices = (
         list: readonly AdbServerClient.Device[],
-      ): ConnectedDeviceTarget[] =>
+      ): DeviceGroup[] =>
         dedupeDeviceTargets(
           list.map((device) => ({
             kind: "server",
             id: `server:${device.transportId.toString()}`,
+            deviceId: getCanonicalDeviceSerial(device.serial),
             name: formatServerDeviceName(device),
             serial: device.serial,
-            transportLabel: device.serial.includes(":") ? "Wi-Fi" : "USB",
+            transportLabel: isWirelessSerial(device.serial) ? "Wi-Fi" : "USB",
             state: device.state,
             client,
             device,
@@ -221,8 +231,13 @@ export default function App() {
         setServerDevices(mapped);
         setSelectedTarget((prev) => {
           if (!prev || prev.kind !== "server") return prev;
-          const stillReady = mapped.some(
-            (d) => d.kind === "server" && d.id === prev.id && d.state === "device",
+          const stillReady = mapped.some((group) =>
+            group.connections.some(
+              (connection) =>
+                connection.kind === "server" &&
+                connection.id === prev.id &&
+                connection.state === "device",
+            ),
           );
           return stillReady ? prev : null;
         });
@@ -282,6 +297,7 @@ export default function App() {
             current.map((d) => ({
               kind: "webusb",
               id: `webusb:${d.serial}`,
+              deviceId: getCanonicalDeviceSerial(d.serial),
               name: d.name || "Android Device",
               serial: d.serial,
               transportLabel: "USB",
@@ -299,7 +315,7 @@ export default function App() {
     }
   };
 
-  const handleSelectDevice = (target: ConnectedDeviceTarget) => {
+  const handleSelectDevice = (target: DeviceConnectionTarget) => {
     window.history.pushState({ scrcpySession: true }, "");
     setSelectedTarget(target);
   };
@@ -315,20 +331,22 @@ export default function App() {
     }
 
     const available = mode === "webusb" ? webUsbDevices : serverDevices;
-    const ready = available.filter(
-      (target) => target.kind === "webusb" || target.state === "device",
-    );
-    if (ready.length === 0) {
-      return;
+    let target: DeviceConnectionTarget | null = null;
+    if (launchParams.device) {
+      const canonicalWanted = getCanonicalDeviceSerial(launchParams.device);
+      const group = available.find(
+        (candidate) =>
+          candidate.deviceId === canonicalWanted || candidate.serial === canonicalWanted,
+      );
+      target = group ? pickPreferredConnection(group.connections) : null;
+    } else {
+      for (const group of available) {
+        target = pickPreferredConnection(group.connections);
+        if (target) {
+          break;
+        }
+      }
     }
-
-    const target = launchParams.device
-      ? ready.find(
-          (candidate) =>
-            candidate.serial === launchParams.device ||
-            candidate.id === launchParams.device,
-        )
-      : ready[0];
     if (!target) {
       return;
     }
@@ -338,8 +356,7 @@ export default function App() {
   }, [launchParams, mode, selectedTarget, serverDevices, webUsbDevices]);
 
   const launchTabDeviceId = launchParams.startApp
-    ? launchParams.device ??
-      (selectedTarget ? selectedTarget.serial || selectedTarget.id : null)
+    ? launchParams.device ?? (selectedTarget ? selectedTarget.deviceId : null)
     : null;
   useLaunchAppTabInfo(launchParams.startApp, launchTabDeviceId);
 

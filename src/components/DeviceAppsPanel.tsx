@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { LayoutGrid, Package, RefreshCw } from "lucide-react";
-import type { ConnectedDeviceTarget } from "../lib/adbSession";
+import type { DeviceConnectionTarget } from "../lib/adbSession";
 import {
   deleteCachedAppIcons,
   loadCachedDeviceApps,
@@ -23,7 +23,7 @@ function makeIconBlob(png: Uint8Array): Blob {
 }
 
 interface DeviceAppsPanelProps {
-  target: ConnectedDeviceTarget;
+  target: DeviceConnectionTarget;
 }
 
 export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
@@ -36,7 +36,7 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const deviceId = target.serial || target.id;
+    const deviceId = target.deviceId;
     let cancelled = false;
     let session: InstalledAppsSession | null = null;
     const createdUrls: string[] = [];
@@ -195,7 +195,7 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
       }
       void session?.close();
     };
-  }, [target.id, target.serial, target.kind, attempt]);
+  }, [target.id, target.deviceId, attempt]);
 
   return (
     <div className="min-w-0">
@@ -249,10 +249,7 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
         <ul className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
           {apps.map((app) => {
             const iconUrl = iconUrls[app.packageName];
-            const startAppUrl = buildStartAppUrl(
-              app.packageName,
-              target.serial || target.id,
-            );
+            const startAppUrl = buildStartAppUrl(app.packageName, target.deviceId);
 
             return (
               <li key={app.packageName} className="min-w-0">

@@ -10,7 +10,7 @@ import { RotateCw } from "lucide-react";
 import {
   normalizeDisplaySize,
   ScrcpyVirtualDisplaySession,
-  type ConnectedDeviceTarget,
+  type DeviceConnectionTarget,
   type SessionPhase,
 } from "../lib/adbSession";
 import {
@@ -25,7 +25,7 @@ import {
 } from "../lib/useLaunchAppHistory";
 
 interface VirtualDisplayStageProps {
-  target: ConnectedDeviceTarget;
+  target: DeviceConnectionTarget;
   startApp?: string | null;
   onDisconnect: () => void;
 }

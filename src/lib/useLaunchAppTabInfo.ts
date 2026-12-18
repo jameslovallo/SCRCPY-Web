@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { loadCachedLaunchApp } from "./appCache";
+import { getCanonicalDeviceSerial } from "./deviceId";
 
 function getFaviconLink(): HTMLLinkElement | null {
   return document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
@@ -22,7 +23,7 @@ export function useLaunchAppTabInfo(
     const originalFaviconHref = faviconLink?.getAttribute("href") ?? null;
     const originalFaviconType = faviconLink?.getAttribute("type") ?? null;
 
-    void loadCachedLaunchApp(deviceId, startApp)
+    void loadCachedLaunchApp(getCanonicalDeviceSerial(deviceId), startApp)
       .then((cached) => {
         if (cancelled || !cached) {
           return;

@@ -25,45 +25,81 @@ import {
   UHID_KEYBOARD_ID,
 } from "./keyMap";
 import { AdbScrcpyOptions5_1, createResizeDisplayMessage } from "./scrcpy5_1";
+import { getCanonicalDeviceSerial } from "./deviceId";
 
-export type ConnectedDeviceTarget =
-  | {
+interface DeviceConnectionBase {
+  id: string;
+  deviceId: string;
+  name: string;
+  serial: string;
+}
+
+export type DeviceConnectionTarget =
+  | (DeviceConnectionBase & {
       kind: "webusb";
-      id: string;
-      name: string;
-      serial: string;
       transportLabel: "USB";
       device: AdbDaemonWebUsbDevice;
-    }
-  | {
+    })
+  | (DeviceConnectionBase & {
       kind: "server";
-      id: string;
-      name: string;
-      serial: string;
       transportLabel: "USB" | "Wi-Fi";
       state: AdbServerClient.ConnectionState;
       client: AdbServerClient;
       device: AdbServerClient.Device;
-    };
+    });
+
+export interface DeviceGroup {
+  id: string;
+  deviceId: string;
+  name: string;
+  serial: string;
+  connections: readonly DeviceConnectionTarget[];
+}
+
+export function isConnectionReady(target: DeviceConnectionTarget): boolean {
+  return target.kind === "webusb" || target.state === "device";
+}
+
+export function pickPreferredConnection(
+  connections: readonly DeviceConnectionTarget[],
+): DeviceConnectionTarget | null {
+  const ready = connections.filter(isConnectionReady);
+  return ready.find((connection) => connection.transportLabel === "USB") ?? ready[0] ?? null;
+}
+
+function connectionSortRank(target: DeviceConnectionTarget): number {
+  const ready = isConnectionReady(target);
+  const wireless = target.transportLabel === "Wi-Fi";
+  return (ready ? 0 : 2) + (wireless ? 1 : 0);
+}
 
 export function dedupeDeviceTargets(
-  targets: readonly ConnectedDeviceTarget[],
-): ConnectedDeviceTarget[] {
-  const unique = new Map<string, ConnectedDeviceTarget>();
+  targets: readonly DeviceConnectionTarget[],
+): DeviceGroup[] {
+  const groups = new Map<string, DeviceConnectionTarget[]>();
   for (const target of targets) {
-    const key = target.serial || target.id;
-    const existing = unique.get(key);
-    if (!existing) {
-      unique.set(key, target);
-      continue;
-    }
-    const existingReady = existing.kind === "webusb" || existing.state === "device";
-    const nextReady = target.kind === "webusb" || target.state === "device";
-    if (!existingReady && nextReady) {
-      unique.set(key, target);
+    const key = target.deviceId || getCanonicalDeviceSerial(target.serial || target.id);
+    const connections = groups.get(key);
+    if (connections) {
+      connections.push(target);
+    } else {
+      groups.set(key, [target]);
     }
   }
-  return Array.from(unique.values());
+
+  return Array.from(groups, ([deviceId, connections]) => {
+    const sorted = [...connections].sort(
+      (a, b) => connectionSortRank(a) - connectionSortRank(b),
+    );
+    const named = sorted.find((connection) => connection.name) ?? sorted[0];
+    return {
+      id: `device:${deviceId}`,
+      deviceId,
+      name: named?.name || "Android Device",
+      serial: deviceId,
+      connections: sorted,
+    };
+  });
 }
 
 export type SessionPhase =
@@ -130,7 +166,7 @@ export class ScrcpyVirtualDisplaySession {
   }
 
   async start(
-    target: ConnectedDeviceTarget,
+    target: DeviceConnectionTarget,
     canvas: HTMLCanvasElement,
     initialSize: VirtualDisplayDimensions,
     callbacks: ScrcpySessionCallbacks,
