@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ChevronRight, Download, LayoutGrid, Plus, Smartphone, Usb, Wifi } from "lucide-react";
 import {
-  isConnectionReady,
   pickPreferredConnection,
   type DeviceConnectionTarget,
   type DeviceGroup,
@@ -151,7 +150,6 @@ export function DeviceList({
           <div className="border border-slate-700/70 rounded-2xl bg-gradient-to-b from-[#161F2E] to-[#121926] ring-1 ring-white/[0.04] shadow-xl shadow-black/40 divide-y divide-slate-800/80 overflow-hidden">
             {devices.map((device) => {
               const connections = device.connections;
-              const singleConnection = connections.length === 1 ? connections[0] : null;
               const preferredConnection = pickPreferredConnection(connections);
               const hasUnauthorized = connections.some(
                 (connection) =>
@@ -205,43 +203,6 @@ export function DeviceList({
                       )}
                     </button>
 
-                    {!singleConnection && (
-                      <div className="flex shrink-0 items-center gap-2">
-                        {connections.map((connection) => {
-                          const connectionReady = isConnectionReady(connection);
-                          const isPreferred = connection.id === preferredConnection?.id;
-                          const label = connection.transportLabel;
-                          const detail = connectionReady
-                            ? `Connect ${label === "USB" ? "with" : "over"} ${label}`
-                            : connection.kind === "server" &&
-                                connection.state === "unauthorized"
-                              ? `${label}: approve on device`
-                              : `${label}: unavailable`;
-                          return (
-                            <button
-                              key={connection.id}
-                              type="button"
-                              onClick={() => onSelectDevice(connection)}
-                              disabled={!isWebCodecsSupported || !connectionReady}
-                              title={detail}
-                              aria-label={detail}
-                              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40 ${
-                                isPreferred
-                                  ? "border-blue-500/60 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
-                                  : "border-slate-700/70 bg-slate-900/60 text-slate-200 hover:border-blue-500/60 hover:bg-blue-500/15 hover:text-blue-200"
-                              }`}
-                            >
-                              {connection.transportLabel === "USB" ? (
-                                <Usb className="h-3.5 w-3.5 shrink-0" />
-                              ) : (
-                                <Wifi className="h-3.5 w-3.5 shrink-0" />
-                              )}
-                              <span>{label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
 
                     <button
                       type="button"
