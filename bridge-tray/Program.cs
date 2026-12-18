@@ -147,7 +147,7 @@ namespace ScrcpyAdbBridge
                     client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
                     client.NoDelay = true;
                     TcpClient captured = client;
-                    Task.Run(async () => await HandleClientAsync(captured, token).ConfigureAwait(false));
+                    Task ignored = Task.Run(async () => await HandleClientAsync(captured, token).ConfigureAwait(false));
                 }
                 catch (ObjectDisposedException)
                 {
@@ -212,11 +212,17 @@ namespace ScrcpyAdbBridge
 
                 adbClient = new TcpClient();
                 adbClient.NoDelay = true;
+                bool adbConnected = false;
                 try
                 {
                     await adbClient.ConnectAsync(_config.AdbHost, _config.AdbPort).ConfigureAwait(false);
+                    adbConnected = true;
                 }
                 catch
+                {
+                    adbConnected = false;
+                }
+                if (!adbConnected)
                 {
                     await SendFrameAsync(wsStream, wsWriteLock, 0x8, EmptyBytes, token).ConfigureAwait(false);
                     return;
