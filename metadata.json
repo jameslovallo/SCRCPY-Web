@@ -1,0 +1,6 @@
+{
+  "name": "Scrcpy Web",
+  "description": "Minimalist WebUSB ADB and scrcpy virtual display streamer for Android devices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

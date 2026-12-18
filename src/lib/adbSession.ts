@@ -1,0 +1,374 @@
+import { Adb, AdbDaemonTransport } from "@yume-chan/adb";
+import { AdbDaemonWebUsbDevice } from "@yume-chan/adb-daemon-webusb";
+import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
+import { AdbScrcpyClient, AdbScrcpyExitedError } from "@yume-chan/adb-scrcpy";
+import {
+  AndroidKeyEventAction,
+  AndroidKeyEventMeta,
+  AndroidMotionEventAction,
+  AndroidMotionEventButton,
+  DefaultServerPath,
+  ScrcpyNewDisplay,
+  ScrcpyPointerId,
+} from "@yume-chan/scrcpy";
+import type { AndroidKeyCode } from "@yume-chan/scrcpy";
+import {
+  BitmapVideoFrameRenderer,
+  WebCodecsVideoDecoder,
+  WebGLVideoFrameRenderer,
+} from "@yume-chan/scrcpy-decoder-webcodecs";
+import { ReadableStream, WritableStream } from "@yume-chan/stream-extra";
+import { AdbScrcpyOptions5_1, createResizeDisplayMessage } from "./scrcpy5_1";
+
+export type SessionPhase =
+  | "connecting-usb"
+  | "authenticating"
+  | "pushing-server"
+  | "starting-scrcpy"
+  | "streaming"
+  | "error";
+
+export interface VirtualDisplayDimensions {
+  width: number;
+  height: number;
+}
+
+export function normalizeDisplaySize(rawWidth: number, rawHeight: number): VirtualDisplayDimensions {
+  const maxEdge = 1920;
+  let w = Math.max(320, Math.floor(rawWidth));
+  let h = Math.max(240, Math.floor(rawHeight));
+
+  if (w > maxEdge || h > maxEdge) {
+    const scale = Math.min(maxEdge / w, maxEdge / h);
+    w = Math.floor(w * scale);
+    h = Math.floor(h * scale);
+  }
+
+  // Align to multiples of 8 for broad hardware H.264 encoder compatibility
+  const alignedW = Math.max(320, Math.floor(w / 8) * 8);
+  const alignedH = Math.max(240, Math.floor(h / 8) * 8);
+  return { width: alignedW, height: alignedH };
+}
+
+export interface ScrcpySessionCallbacks {
+  onPhaseChange: (phase: SessionPhase, detail?: string) => void;
+  onVideoSizeChange: (width: number, height: number) => void;
+  onExit: (reason?: string) => void;
+}
+
+export class ScrcpyVirtualDisplaySession {
+  #adb?: Adb;
+  #client?: AdbScrcpyClient<AdbScrcpyOptions5_1>;
+  #decoder?: WebCodecsVideoDecoder;
+  #disposed = false;
+  #videoWidth: number;
+  #videoHeight: number;
+  #lastRequestedResize: VirtualDisplayDimensions;
+
+  constructor(initialSize: VirtualDisplayDimensions) {
+    this.#videoWidth = initialSize.width;
+    this.#videoHeight = initialSize.height;
+    this.#lastRequestedResize = initialSize;
+  }
+
+  get videoWidth(): number {
+    return this.#videoWidth;
+  }
+
+  get videoHeight(): number {
+    return this.#videoHeight;
+  }
+
+  async start(
+    device: AdbDaemonWebUsbDevice,
+    canvas: HTMLCanvasElement,
+    initialSize: VirtualDisplayDimensions,
+    callbacks: ScrcpySessionCallbacks,
+  ): Promise<void> {
+    if (!WebCodecsVideoDecoder.isSupported) {
+      throw new Error(
+        "WebCodecs VideoDecoder is not supported in this browser. Use a current Chromium-based browser over HTTPS or localhost.",
+      );
+    }
+
+    let connection: Awaited<ReturnType<AdbDaemonWebUsbDevice["connect"]>> | undefined;
+
+    try {
+      callbacks.onPhaseChange("connecting-usb", "Opening USB interface...");
+      connection = await device.connect();
+      if (this.#disposed) {
+        await connection.writable.close().catch(() => {});
+        return;
+      }
+
+      callbacks.onPhaseChange(
+        "authenticating",
+        "Authenticating ADB — accept the USB debugging prompt on your device if shown.",
+      );
+      const credentialStore = new AdbWebCredentialStore("ScrcpyWeb");
+      const transport = await AdbDaemonTransport.authenticate({
+        serial: device.serial,
+        connection,
+        credentialStore,
+      });
+
+      const adb = new Adb(transport);
+      this.#adb = adb;
+
+      if (this.#disposed) {
+        await adb.close().catch(() => {});
+        return;
+      }
+
+      callbacks.onPhaseChange("pushing-server", "Uploading scrcpy server...");
+      const serverResp = await fetch("/scrcpy-server-5.1.bin");
+      if (!serverResp.ok) {
+        throw new Error(`Failed to load scrcpy server binary (${serverResp.status}).`);
+      }
+      const serverBytes = new Uint8Array(await serverResp.arrayBuffer());
+
+      await AdbScrcpyClient.pushServer(
+        adb,
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(serverBytes);
+            controller.close();
+          },
+        }),
+        DefaultServerPath,
+      );
+
+      if (this.#disposed) {
+        await adb.close().catch(() => {});
+        return;
+      }
+
+      callbacks.onPhaseChange(
+        "starting-scrcpy",
+        `Launching virtual display (${initialSize.width}×${initialSize.height})...`,
+      );
+
+      const options = new AdbScrcpyOptions5_1({
+        newDisplay: new ScrcpyNewDisplay(initialSize.width, initialSize.height),
+        flexDisplay: true,
+        vdDestroyContent: true,
+        vdSystemDecorations: true,
+        audio: false,
+        videoCodec: "h264",
+        videoBitRate: 8_000_000,
+        maxFps: 60,
+        clipboardAutosync: false,
+        onSessionSize: (width, height) => {
+          this.#videoWidth = width;
+          this.#videoHeight = height;
+          callbacks.onVideoSizeChange(width, height);
+        },
+      });
+
+      const client = await AdbScrcpyClient.start(adb, DefaultServerPath, options);
+      this.#client = client;
+
+      if (this.#disposed) {
+        await client.close().catch(() => {});
+        await adb.close().catch(() => {});
+        return;
+      }
+
+      const serverLogs: string[] = [];
+      client.output
+        .pipeTo(
+          new WritableStream<string>({
+            write(line) {
+              serverLogs.push(line);
+              if (serverLogs.length > 30) {
+                serverLogs.shift();
+              }
+            },
+          }),
+        )
+        .catch(() => {});
+
+      const videoStream = await client.videoStream;
+      const renderer = WebGLVideoFrameRenderer.isSupported
+        ? new WebGLVideoFrameRenderer(canvas)
+        : new BitmapVideoFrameRenderer(canvas);
+
+      const decoder = new WebCodecsVideoDecoder({
+        codec: videoStream.metadata.codec,
+        renderer,
+      });
+      this.#decoder = decoder;
+
+      decoder.sizeChanged(({ width, height }) => {
+        if (width > 0 && height > 0) {
+          this.#videoWidth = width;
+          this.#videoHeight = height;
+          callbacks.onVideoSizeChange(width, height);
+        }
+      });
+
+      callbacks.onPhaseChange("streaming");
+
+      videoStream.stream
+        .pipeTo(decoder.writable)
+        .catch((err) => {
+          if (!this.#disposed) {
+            const msg = err instanceof Error ? err.message : String(err);
+            callbacks.onExit(msg);
+          }
+        });
+
+      client.exited
+        .then(() => {
+          if (!this.#disposed) {
+            const lastLog = serverLogs[serverLogs.length - 1];
+            callbacks.onExit(lastLog || "Scrcpy session ended.");
+          }
+        })
+        .catch((err) => {
+          if (!this.#disposed) {
+            const msg = err instanceof Error ? err.message : String(err);
+            callbacks.onExit(msg);
+          }
+        });
+    } catch (error) {
+      if (this.#disposed) {
+        return;
+      }
+
+      if (error instanceof AdbDaemonWebUsbDevice.DeviceBusyError) {
+        throw new Error(
+          "USB interface is busy. Stop desktop adb ('adb kill-server') or close other apps using this phone, then retry.",
+        );
+      }
+
+      if (error instanceof AdbScrcpyExitedError) {
+        const reason = error.output.filter(Boolean).slice(-3).join(" | ");
+        throw new Error(reason || "scrcpy server exited unexpectedly.");
+      }
+
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  async resizeDisplay(width: number, height: number): Promise<void> {
+    if (this.#disposed || !this.#client?.controller) {
+      return;
+    }
+
+    const normalized = normalizeDisplaySize(width, height);
+    if (
+      normalized.width === this.#lastRequestedResize.width &&
+      normalized.height === this.#lastRequestedResize.height
+    ) {
+      return;
+    }
+
+    this.#lastRequestedResize = normalized;
+    const message = createResizeDisplayMessage(normalized.width, normalized.height);
+    await this.#client.controller.write(message).catch(() => {});
+  }
+
+  async injectTouch(params: {
+    action: AndroidMotionEventAction;
+    pointerX: number;
+    pointerY: number;
+    pressure: number;
+    actionButton: AndroidMotionEventButton;
+    buttons: number;
+  }): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed) {
+      return;
+    }
+
+    await controller
+      .injectTouch({
+        action: params.action,
+        pointerId: ScrcpyPointerId.Mouse,
+        pointerX: Math.max(0, Math.min(this.#videoWidth, Math.round(params.pointerX))),
+        pointerY: Math.max(0, Math.min(this.#videoHeight, Math.round(params.pointerY))),
+        videoWidth: this.#videoWidth,
+        videoHeight: this.#videoHeight,
+        pressure: params.pressure,
+        actionButton: params.actionButton,
+        buttons: params.buttons,
+      })
+      .catch(() => {});
+  }
+
+  async injectScroll(params: {
+    pointerX: number;
+    pointerY: number;
+    scrollX: number;
+    scrollY: number;
+    buttons: number;
+  }): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed) {
+      return;
+    }
+
+    await controller
+      .injectScroll({
+        pointerX: Math.max(0, Math.min(this.#videoWidth, Math.round(params.pointerX))),
+        pointerY: Math.max(0, Math.min(this.#videoHeight, Math.round(params.pointerY))),
+        videoWidth: this.#videoWidth,
+        videoHeight: this.#videoHeight,
+        scrollX: Math.max(-1, Math.min(1, params.scrollX)),
+        scrollY: Math.max(-1, Math.min(1, params.scrollY)),
+        buttons: params.buttons,
+      })
+      .catch(() => {});
+  }
+
+  async injectKeyCode(
+    action: AndroidKeyEventAction,
+    keyCode: AndroidKeyCode,
+    metaState: AndroidKeyEventMeta = AndroidKeyEventMeta.None,
+    repeat = 0,
+  ): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed) {
+      return;
+    }
+
+    await controller
+      .injectKeyCode({
+        action,
+        keyCode,
+        repeat,
+        metaState,
+      })
+      .catch(() => {});
+  }
+
+  async pressNavKey(keyCode: AndroidKeyCode): Promise<void> {
+    await this.injectKeyCode(AndroidKeyEventAction.Down, keyCode);
+    await this.injectKeyCode(AndroidKeyEventAction.Up, keyCode);
+  }
+
+  async dispose(): Promise<void> {
+    if (this.#disposed) {
+      return;
+    }
+    this.#disposed = true;
+
+    try {
+      this.#decoder?.dispose();
+    } catch {
+      // Ignore cleanup errors
+    }
+    this.#decoder = undefined;
+
+    if (this.#client) {
+      await this.#client.close().catch(() => {});
+      this.#client = undefined;
+    }
+
+    if (this.#adb) {
+      await this.#adb.close().catch(() => {});
+      this.#adb = undefined;
+    }
+  }
+}
