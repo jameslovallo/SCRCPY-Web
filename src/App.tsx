@@ -35,7 +35,7 @@ function getInitialMode(isWebUsbSupported: boolean): ConnectionMode {
   } catch {
     // Ignore storage access errors
   }
-  return isWebUsbSupported ? "webusb" : "server";
+  return "server";
 }
 
 function getInitialBridgeUrl(): string {
@@ -56,15 +56,18 @@ export default function App() {
   const [serverDevices, setServerDevices] = useState<readonly ConnectedDeviceTarget[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<ConnectedDeviceTarget | null>(null);
   const [isPairing, setIsPairing] = useState(false);
-  const [bridgeUrl, setBridgeUrl] = useState<string>(getInitialBridgeUrl);
   const [bridgeStatus, setBridgeStatus] = useState<"disconnected" | "connecting" | "connected">(
     "disconnected",
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const serverCleanupRef = useRef<(() => void) | null>(null);
+  const bridgeAttemptIdRef = useRef(0);
+  const bridgeProbeInFlightRef = useRef(false);
 
   const stopBridgeObserver = useCallback(() => {
+    bridgeAttemptIdRef.current += 1;
+    bridgeProbeInFlightRef.current = false;
     serverCleanupRef.current?.();
     serverCleanupRef.current = null;
     setServerDevices([]);
@@ -76,15 +79,6 @@ export default function App() {
     setMode(nextMode);
     try {
       window.localStorage.setItem(MODE_STORAGE_KEY, nextMode);
-    } catch {
-      // Ignore storage access errors
-    }
-  };
-
-  const handleBridgeUrlChange = (url: string) => {
-    setBridgeUrl(url);
-    try {
-      window.localStorage.setItem(BRIDGE_URL_STORAGE_KEY, url);
     } catch {
       // Ignore storage access errors
     }
@@ -145,25 +139,31 @@ export default function App() {
   }, [manager, mode]);
 
   useEffect(() => {
+    const handlePopState = () => {
+      setSelectedTarget(null);
+    };
+    window.addEventListener("popstate", handlePopState);
     return () => {
+      window.removeEventListener("popstate", handlePopState);
       serverCleanupRef.current?.();
       serverCleanupRef.current = null;
     };
   }, []);
 
-  const handleConnectBridge = async () => {
-    stopBridgeObserver();
-    setErrorMessage(null);
-
-    let normalizedUrl: string;
-    try {
-      normalizedUrl = normalizeBridgeUrl(bridgeUrl);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+  const connectBridge = useCallback(async () => {
+    if (bridgeProbeInFlightRef.current) {
       return;
     }
 
-    setBridgeStatus("connecting");
+    let normalizedUrl: string;
+    try {
+      normalizedUrl = normalizeBridgeUrl(getInitialBridgeUrl());
+    } catch {
+      return;
+    }
+
+    const attemptId = ++bridgeAttemptIdRef.current;
+    bridgeProbeInFlightRef.current = true;
 
     try {
       const connector = new WebSocketAdbServerConnector(normalizedUrl);
@@ -171,6 +171,13 @@ export default function App() {
       const observer = await client.trackDevices({
         includeStates: ["device", "unauthorized", "offline"],
       });
+
+      if (attemptId !== bridgeAttemptIdRef.current) {
+        observer.stop();
+        return;
+      }
+
+      bridgeProbeInFlightRef.current = false;
 
       const mapServerDevices = (
         list: readonly AdbServerClient.Device[],
@@ -186,8 +193,8 @@ export default function App() {
           device,
         }));
 
-      const initial = mapServerDevices(observer.current);
-      setServerDevices(initial);
+      setErrorMessage(null);
+      setServerDevices(mapServerDevices(observer.current));
       setBridgeStatus("connected");
 
       const removeList = observer.onListChange((list) => {
@@ -202,10 +209,8 @@ export default function App() {
         });
       });
 
-      const removeError = observer.onError((err) => {
-        setErrorMessage(
-          err instanceof Error ? err.message : "Lost connection to local ADB bridge.",
-        );
+      const removeError = observer.onError(() => {
+        if (attemptId !== bridgeAttemptIdRef.current) return;
         stopBridgeObserver();
         setSelectedTarget((prev) => (prev?.kind === "server" ? null : prev));
       });
@@ -215,17 +220,35 @@ export default function App() {
         removeError();
         observer.stop();
       };
-    } catch (err) {
-      setBridgeStatus("disconnected");
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } catch {
+      if (attemptId !== bridgeAttemptIdRef.current) return;
+      bridgeProbeInFlightRef.current = false;
     }
-  };
+  }, [stopBridgeObserver]);
 
-  const handleDisconnectBridge = () => {
-    stopBridgeObserver();
-    setSelectedTarget((prev) => (prev?.kind === "server" ? null : prev));
-    setErrorMessage(null);
-  };
+  useEffect(() => {
+    if (mode !== "server" || bridgeStatus !== "disconnected") {
+      return;
+    }
+
+    const tryProbe = () => {
+      if (document.visibilityState === "visible") {
+        void connectBridge();
+      }
+    };
+
+    tryProbe();
+
+    const intervalId = window.setInterval(tryProbe, 2500);
+    window.addEventListener("focus", tryProbe);
+    document.addEventListener("visibilitychange", tryProbe);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", tryProbe);
+      document.removeEventListener("visibilitychange", tryProbe);
+    };
+  }, [mode, bridgeStatus, connectBridge]);
 
   const handlePairDevice = async () => {
     if (!manager) return;
@@ -255,11 +278,24 @@ export default function App() {
     }
   };
 
+  const handleSelectDevice = (target: ConnectedDeviceTarget) => {
+    window.history.pushState({ scrcpySession: true }, "");
+    setSelectedTarget(target);
+  };
+
+  const handleDisconnectSession = () => {
+    if (window.history.state && window.history.state.scrcpySession) {
+      window.history.back();
+    } else {
+      setSelectedTarget(null);
+    }
+  };
+
   if (selectedTarget) {
     return (
       <VirtualDisplayStage
         target={selectedTarget}
-        onDisconnect={() => setSelectedTarget(null)}
+        onDisconnect={handleDisconnectSession}
       />
     );
   }
@@ -271,15 +307,11 @@ export default function App() {
       isWebUsbSupported={isWebUsbSupported}
       isWebCodecsSupported={isWebCodecsSupported}
       isPairing={isPairing}
-      bridgeUrl={bridgeUrl}
       bridgeStatus={bridgeStatus}
       errorMessage={errorMessage}
       onModeChange={handleModeChange}
-      onBridgeUrlChange={handleBridgeUrlChange}
-      onConnectBridge={() => void handleConnectBridge()}
-      onDisconnectBridge={handleDisconnectBridge}
       onPairDevice={() => void handlePairDevice()}
-      onSelectDevice={(target) => setSelectedTarget(target)}
+      onSelectDevice={handleSelectDevice}
     />
   );
 }

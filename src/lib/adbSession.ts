@@ -186,6 +186,7 @@ export class ScrcpyVirtualDisplaySession {
         videoCodec: "h264",
         videoBitRate: 8_000_000,
         maxFps: 60,
+        stayAwake: true,
         clipboardAutosync: false,
         onSessionSize: (width, height) => {
           this.#videoWidth = width;
@@ -375,6 +376,24 @@ export class ScrcpyVirtualDisplaySession {
   async pressNavKey(keyCode: AndroidKeyCode): Promise<void> {
     await this.injectKeyCode(AndroidKeyEventAction.Down, keyCode);
     await this.injectKeyCode(AndroidKeyEventAction.Up, keyCode);
+  }
+
+  async backOrScreenOn(action: AndroidKeyEventAction): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed) {
+      return;
+    }
+
+    await controller.backOrScreenOn(action).catch(() => {});
+  }
+
+  async expandNotificationPanel(): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed) {
+      return;
+    }
+
+    await controller.expandNotificationPanel().catch(() => {});
   }
 
   async dispose(): Promise<void> {

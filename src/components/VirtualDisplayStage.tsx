@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import {
-  AndroidKeyCode,
   AndroidKeyEventAction,
   AndroidMotionEventAction,
   AndroidMotionEventButton,
 } from "@yume-chan/scrcpy";
-import { ArrowLeft, Circle, RotateCw, Square, Triangle } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import {
   normalizeDisplaySize,
   ScrcpyVirtualDisplaySession,
@@ -53,12 +52,6 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
   const [phase, setPhase] = useState<SessionPhase>(initialPhase);
   const [statusDetail, setStatusDetail] = useState<string>(initialDetail);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [displaySize, setDisplaySize] = useState<{ width: number; height: number }>(() =>
-    normalizeDisplaySize(
-      Math.max(320, window.innerWidth - 32),
-      Math.max(240, window.innerHeight - 80),
-    ),
-  );
   const [attempt, setAttempt] = useState(0);
 
   const startSession = useCallback(() => {
@@ -70,11 +63,10 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
 
     const rect = stage.getBoundingClientRect();
     const initialSize = normalizeDisplaySize(
-      rect.width > 100 ? rect.width - 24 : window.innerWidth - 32,
-      rect.height > 100 ? rect.height - 24 : window.innerHeight - 80,
+      rect.width > 100 ? rect.width : window.innerWidth,
+      rect.height > 100 ? rect.height : window.innerHeight,
     );
 
-    setDisplaySize(initialSize);
     setErrorMsg(null);
     setPhase(target.kind === "webusb" ? "connecting-usb" : "connecting-bridge");
     setStatusDetail(
@@ -95,9 +87,8 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
           setPhase(nextPhase);
           if (detail) setStatusDetail(detail);
         },
-        onVideoSizeChange(width, height) {
-          if (cancelled) return;
-          setDisplaySize({ width, height });
+        onVideoSizeChange() {
+          // Virtual display resizes smoothly to fill the stage
         },
         onExit(reason) {
           if (cancelled) return;
@@ -133,7 +124,7 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
       const { width, height } = entry.contentRect;
       if (width < 120 || height < 120) return;
 
-      const target = normalizeDisplaySize(width - 24, height - 24);
+      const target = normalizeDisplaySize(width, height);
 
       if (resizeTimerRef.current !== null) {
         window.clearTimeout(resizeTimerRef.current);
@@ -170,23 +161,39 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const coords = getVideoCoords(e);
-    if (!coords || !sessionRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const session = sessionRef.current;
+    if (!session) return;
     e.currentTarget.focus();
 
-    void sessionRef.current.injectTouch({
+    // --mouse-bind=++bn: right (+), middle (+), 4th (b = backOrScreenOn), 5th (n = expandNotificationPanel)
+    if (e.button === 3) {
+      e.preventDefault();
+      void session.backOrScreenOn(AndroidKeyEventAction.Down);
+      return;
+    }
+    if (e.button === 4) {
+      e.preventDefault();
+      void session.expandNotificationPanel();
+      return;
+    }
+
+    const coords = getVideoCoords(e);
+    if (!coords) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    void session.injectTouch({
       action: AndroidMotionEventAction.Down,
       pointerX: coords.x,
       pointerY: coords.y,
       pressure: 1,
       actionButton: getButtonFlag(e.button),
-      buttons: e.buttons,
+      buttons: e.buttons & ~24,
     });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.buttons === 0) return;
+    const forwardedButtons = e.buttons & ~24;
+    if (forwardedButtons === 0) return;
     const coords = getVideoCoords(e);
     if (!coords || !sessionRef.current) return;
 
@@ -196,25 +203,44 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
       pointerY: coords.y,
       pressure: 1,
       actionButton: AndroidMotionEventButton.None,
-      buttons: e.buttons,
+      buttons: forwardedButtons,
     });
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const session = sessionRef.current;
+    if (!session) return;
+
+    if (e.button === 3) {
+      e.preventDefault();
+      void session.backOrScreenOn(AndroidKeyEventAction.Up);
+      return;
+    }
+    if (e.button === 4) {
+      e.preventDefault();
+      return;
+    }
+
     const coords = getVideoCoords(e);
-    if (!coords || !sessionRef.current) return;
+    if (!coords) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
 
-    void sessionRef.current.injectTouch({
+    void session.injectTouch({
       action: AndroidMotionEventAction.Up,
       pointerX: coords.x,
       pointerY: coords.y,
       pressure: 0,
       actionButton: getButtonFlag(e.button),
-      buttons: e.buttons,
+      buttons: e.buttons & ~24,
     });
+  };
+
+  const preventAuxMouseDefault = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (e.button === 1 || e.button === 3 || e.button === 4) {
+      e.preventDefault();
+    }
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -265,92 +291,29 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
   const isStreaming = phase === "streaming";
 
   return (
-    <div className="h-screen bg-[#0B0F17] text-slate-100 flex flex-col overflow-hidden select-none">
-      <header className="h-12 border-b border-slate-800/90 px-4 flex items-center justify-between gap-4 shrink-0 bg-[#0E1420]">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onDisconnect}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md text-slate-300 hover:text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Devices</span>
-          </button>
-
-          <span className="text-slate-700" aria-hidden="true">
-            /
-          </span>
-
-          <span className="text-sm font-medium text-slate-100 truncate">
-            {target.name || "Android Device"}
-          </span>
-
-          <span className="hidden sm:inline text-xs font-mono text-slate-400 whitespace-nowrap shrink-0">
-            {displaySize.width}×{displaySize.height}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={!isStreaming}
-            onClick={() => void sessionRef.current?.pressNavKey(AndroidKeyCode.AndroidBack)}
-            title="Back"
-            className="p-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            <Triangle className="w-3.5 h-3.5 -rotate-90" />
-          </button>
-          <button
-            type="button"
-            disabled={!isStreaming}
-            onClick={() => void sessionRef.current?.pressNavKey(AndroidKeyCode.AndroidHome)}
-            title="Home"
-            className="p-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            <Circle className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={!isStreaming}
-            onClick={() => void sessionRef.current?.pressNavKey(AndroidKeyCode.AndroidAppSwitch)}
-            title="Recents"
-            className="p-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            <Square className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="w-px h-4 bg-slate-800 mx-1" aria-hidden="true" />
-
-          <button
-            type="button"
-            onClick={onDisconnect}
-            className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-700 text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-          >
-            Disconnect
-          </button>
-        </div>
-      </header>
-
-      <main
-        ref={stageRef}
-        className="flex-1 min-h-0 flex items-center justify-center p-3 relative overflow-hidden bg-[#080B12]"
-      >
-        <canvas
-          key={attempt}
-          ref={canvasRef}
-          tabIndex={0}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
-          onKeyDown={handleKeyDown}
-          onKeyUp={handleKeyUp}
-          onContextMenu={(e) => e.preventDefault()}
-          className={`max-w-full max-h-full rounded-lg border border-slate-800/80 shadow-2xl outline-none touch-none ${
-            isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"
-          }`}
-        />
+    <main
+      ref={stageRef}
+      className="h-screen w-screen flex items-center justify-center relative overflow-hidden bg-[#080B12] select-none"
+    >
+      <canvas
+        key={attempt}
+        ref={canvasRef}
+        tabIndex={0}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onMouseDown={preventAuxMouseDefault}
+        onMouseUp={preventAuxMouseDefault}
+        onAuxClick={preventAuxMouseDefault}
+        onWheel={handleWheel}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        onContextMenu={(e) => e.preventDefault()}
+        className={`max-w-full max-h-full outline-none touch-none ${
+          isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"
+        }`}
+      />
 
         {!isStreaming && phase !== "error" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
@@ -391,7 +354,6 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
             </div>
           </div>
         )}
-      </main>
-    </div>
+    </main>
   );
 }

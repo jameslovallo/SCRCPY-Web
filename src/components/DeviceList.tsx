@@ -9,13 +9,9 @@ interface DeviceListProps {
   isWebUsbSupported: boolean;
   isWebCodecsSupported: boolean;
   isPairing: boolean;
-  bridgeUrl: string;
   bridgeStatus: "disconnected" | "connecting" | "connected";
   errorMessage: string | null;
   onModeChange: (mode: ConnectionMode) => void;
-  onBridgeUrlChange: (url: string) => void;
-  onConnectBridge: () => void;
-  onDisconnectBridge: () => void;
   onPairDevice: () => void;
   onSelectDevice: (target: ConnectedDeviceTarget) => void;
 }
@@ -33,13 +29,9 @@ export function DeviceList({
   isWebUsbSupported,
   isWebCodecsSupported,
   isPairing,
-  bridgeUrl,
   bridgeStatus,
   errorMessage,
   onModeChange,
-  onBridgeUrlChange,
-  onConnectBridge,
-  onDisconnectBridge,
   onPairDevice,
   onSelectDevice,
 }: DeviceListProps) {
@@ -53,121 +45,58 @@ export function DeviceList({
           Scrcpy Web
         </span>
 
-        {mode === "webusb" ? (
+        <div
+          role="tablist"
+          aria-label="Connection mode"
+          className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#131A26] border border-slate-800 shrink-0"
+        >
           <button
             type="button"
-            onClick={onPairDevice}
-            disabled={!isWebUsbSupported || isPairing}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isPairing ? "Waiting..." : "Pair USB Device"}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={bridgeStatus === "connected" ? onDisconnectBridge : onConnectBridge}
-            disabled={bridgeStatus === "connecting"}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed ${
-              bridgeStatus === "connected"
-                ? "border border-slate-700 text-slate-200 hover:bg-slate-800"
-                : "bg-blue-600 text-white hover:bg-blue-500"
+            role="tab"
+            aria-selected={mode === "server"}
+            onClick={() => onModeChange("server")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              mode === "server"
+                ? "bg-slate-800 text-slate-100"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            <span>
-              {bridgeStatus === "connecting"
-                ? "Connecting..."
-                : bridgeStatus === "connected"
-                  ? "Disconnect Bridge"
-                  : "Connect Bridge"}
-            </span>
+            Local ADB Bridge
           </button>
-        )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "webusb"}
+            onClick={() => onModeChange("webusb")}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              mode === "webusb"
+                ? "bg-slate-800 text-slate-100"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            WebUSB
+          </button>
+        </div>
       </header>
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-6 py-12 flex flex-col">
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
-              Connected Devices
-            </h1>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Select an Android device to launch a resizable virtual display session.
-            </p>
-          </div>
+      <main className="flex-1 w-full max-w-[808px] mx-auto px-6 py-12 flex flex-col">
+        <div className="mb-8 flex items-center justify-between gap-4">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
+            Connected Devices
+          </h1>
 
-          <div
-            role="tablist"
-            aria-label="Connection mode"
-            className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#131A26] border border-slate-800 self-start sm:self-auto shrink-0"
-          >
+          {mode === "webusb" && (
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === "webusb"}
-              onClick={() => onModeChange("webusb")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                mode === "webusb"
-                  ? "bg-slate-800 text-slate-100"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
+              onClick={onPairDevice}
+              disabled={!isWebUsbSupported || isPairing}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              WebUSB
+              <Plus className="w-4 h-4" />
+              <span>{isPairing ? "Waiting..." : "Pair USB Device"}</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "server"}
-              onClick={() => onModeChange("server")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                mode === "server"
-                  ? "bg-slate-800 text-slate-100"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Local ADB Bridge
-            </button>
-          </div>
+          )}
         </div>
-
-        {mode === "server" && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (bridgeStatus === "connected") {
-                onDisconnectBridge();
-              } else {
-                onConnectBridge();
-              }
-            }}
-            className="mb-6 flex flex-col sm:flex-row gap-3"
-          >
-            <input
-              type="text"
-              value={bridgeUrl}
-              onChange={(e) => onBridgeUrlChange(e.target.value)}
-              disabled={bridgeStatus === "connected" || bridgeStatus === "connecting"}
-              placeholder="ws://127.0.0.1:8037"
-              aria-label="Local ADB bridge WebSocket URL"
-              className="flex-1 rounded-lg border border-slate-800 bg-[#131A26] px-3.5 py-2.5 text-sm font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/70 disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={bridgeStatus === "connecting"}
-              className={`px-4 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                bridgeStatus === "connected"
-                  ? "border border-slate-700 text-slate-200 hover:bg-slate-800"
-                  : "bg-blue-600 text-white hover:bg-blue-500"
-              }`}
-            >
-              {bridgeStatus === "connecting"
-                ? "Connecting..."
-                : bridgeStatus === "connected"
-                  ? "Disconnect"
-                  : "Connect"}
-            </button>
-          </form>
-        )}
 
         {(showWebUsbWarning || showWebCodecsWarning) && (
           <div className="mb-6 rounded-lg border border-red-900/70 bg-red-950/40 px-4 py-3 text-sm text-red-200">
@@ -199,15 +128,9 @@ export function DeviceList({
         )}
 
         {devices.length > 0 ? (
-          <div className="border border-slate-800 rounded-xl bg-[#131A26] divide-y divide-slate-800/80 overflow-hidden">
+          <div className="border border-slate-700/70 rounded-2xl bg-gradient-to-b from-[#161F2E] to-[#121926] ring-1 ring-white/[0.04] shadow-xl shadow-black/40 divide-y divide-slate-800/80 overflow-hidden">
             {devices.map((target) => {
               const ready = target.kind === "webusb" || target.state === "device";
-              const stateLabel =
-                target.kind === "server" && target.state !== "device"
-                  ? target.state === "unauthorized"
-                    ? "Unauthorized"
-                    : "Offline"
-                  : null;
 
               return (
                 <button
@@ -215,34 +138,21 @@ export function DeviceList({
                   type="button"
                   onClick={() => onSelectDevice(target)}
                   disabled={!isWebCodecsSupported || !ready}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-800/50 transition-colors focus-visible:outline-none focus-visible:bg-slate-800/60 disabled:opacity-55 disabled:cursor-not-allowed group"
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-800/45 transition-colors focus-visible:outline-none focus-visible:bg-slate-800/60 disabled:opacity-55 disabled:cursor-not-allowed group"
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <div className="w-10 h-10 rounded-lg border border-slate-700/70 bg-slate-900/80 flex items-center justify-center shrink-0 text-slate-300">
                       <Smartphone className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-slate-100 truncate">
-                        {target.name || "Android Device"}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
-                        <span className="font-mono truncate">{target.serial}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{target.transportLabel}</span>
-                        {stateLabel && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-amber-300">{stateLabel}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
+                    <span className="text-sm font-medium text-slate-100 truncate">
+                      {target.name || "Android Device"}
+                    </span>
                   </div>
 
                   {ready ? (
-                    <span className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 group-hover:text-blue-300 whitespace-nowrap shrink-0">
+                    <span className="inline-flex items-center gap-1 text-sm font-medium leading-none text-blue-400 group-hover:text-blue-300 whitespace-nowrap shrink-0">
                       <span>Connect</span>
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-4 h-4 shrink-0 translate-y-px" />
                     </span>
                   ) : (
                     <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
