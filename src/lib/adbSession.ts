@@ -121,7 +121,7 @@ export class ScrcpyVirtualDisplaySession {
       }
 
       callbacks.onPhaseChange("pushing-server", "Uploading scrcpy server...");
-      const serverResp = await fetch("/scrcpy-server-5.1.bin");
+      const serverResp = await fetch(`${import.meta.env.BASE_URL}scrcpy-server-5.1.bin`);
       if (!serverResp.ok) {
         throw new Error(`Failed to load scrcpy server binary (${serverResp.status}).`);
       }
