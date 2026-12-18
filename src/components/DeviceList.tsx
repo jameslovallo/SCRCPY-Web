@@ -1,5 +1,7 @@
-import { ChevronRight, Download, Plus, Smartphone, Usb, Wifi } from "lucide-react";
+import { useState } from "react";
+import { ChevronRight, Download, LayoutGrid, Plus, Smartphone, Usb, Wifi } from "lucide-react";
 import type { ConnectedDeviceTarget } from "../lib/adbSession";
+import { DeviceAppsPanel } from "./DeviceAppsPanel";
 
 export type ConnectionMode = "webusb" | "server";
 
@@ -37,6 +39,19 @@ export function DeviceList({
 }: DeviceListProps) {
   const showWebUsbWarning = mode === "webusb" && !isWebUsbSupported;
   const showWebCodecsWarning = !isWebCodecsSupported;
+  const [expandedApps, setExpandedApps] = useState<Set<string>>(() => new Set());
+
+  const toggleApps = (deviceId: string) => {
+    setExpandedApps((prev) => {
+      const next = new Set(prev);
+      if (next.has(deviceId)) {
+        next.delete(deviceId);
+      } else {
+        next.add(deviceId);
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col">
@@ -131,37 +146,68 @@ export function DeviceList({
           <div className="border border-slate-700/70 rounded-2xl bg-gradient-to-b from-[#161F2E] to-[#121926] ring-1 ring-white/[0.04] shadow-xl shadow-black/40 divide-y divide-slate-800/80 overflow-hidden">
             {devices.map((target) => {
               const ready = target.kind === "webusb" || target.state === "device";
+              const appsOpen = expandedApps.has(target.id);
+              const appsPanelId = `device-apps-${target.id}`;
 
               return (
-                <button
-                  key={target.id}
-                  type="button"
-                  onClick={() => onSelectDevice(target)}
-                  disabled={!isWebCodecsSupported || !ready}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-800/45 transition-colors focus-visible:outline-none focus-visible:bg-slate-800/60 disabled:opacity-55 disabled:cursor-not-allowed group"
-                >
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div className="w-10 h-10 rounded-lg border border-slate-700/70 bg-slate-900/80 flex items-center justify-center shrink-0 text-slate-300">
-                      <Smartphone className="w-5 h-5" />
-                    </div>
-                    <span className="text-sm font-medium text-slate-100 truncate">
-                      {target.name || "Android Device"}
-                    </span>
+                <div key={target.id}>
+                  <div className="flex items-center gap-3 px-5 py-4 transition-colors hover:bg-slate-800/45">
+                    <button
+                      type="button"
+                      onClick={() => onSelectDevice(target)}
+                      disabled={!isWebCodecsSupported || !ready}
+                      className="group flex min-w-0 flex-1 items-center justify-between gap-4 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-55 disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className="w-10 h-10 rounded-lg border border-slate-700/70 bg-slate-900/80 flex items-center justify-center shrink-0 text-slate-300">
+                          <Smartphone className="w-5 h-5" />
+                        </div>
+                        <span className="text-sm font-medium text-slate-100 truncate">
+                          {target.name || "Android Device"}
+                        </span>
+                      </div>
+
+                      {ready ? (
+                        <span className="inline-flex items-center gap-1 text-sm font-medium leading-none text-blue-400 group-hover:text-blue-300 whitespace-nowrap shrink-0">
+                          <span>Connect</span>
+                          <ChevronRight className="w-4 h-4 shrink-0 translate-y-px" />
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
+                          {target.kind === "server" && target.state === "unauthorized"
+                            ? "Approve on device"
+                            : "Unavailable"}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleApps(target.id)}
+                      disabled={!ready}
+                      aria-label={appsOpen ? "Hide installed apps" : "Show installed apps"}
+                      aria-expanded={appsOpen}
+                      aria-controls={appsPanelId}
+                      title={appsOpen ? "Hide installed apps" : "Show installed apps"}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40 ${
+                        appsOpen
+                          ? "border-blue-500/60 bg-blue-500/15 text-blue-300"
+                          : "border-slate-700/70 bg-slate-900/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      }`}
+                    >
+                      <LayoutGrid className="h-4 w-4" />
+                    </button>
                   </div>
 
-                  {ready ? (
-                    <span className="inline-flex items-center gap-1 text-sm font-medium leading-none text-blue-400 group-hover:text-blue-300 whitespace-nowrap shrink-0">
-                      <span>Connect</span>
-                      <ChevronRight className="w-4 h-4 shrink-0 translate-y-px" />
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
-                      {target.kind === "server" && target.state === "unauthorized"
-                        ? "Approve on device"
-                        : "Unavailable"}
-                    </span>
+                  {appsOpen && (
+                    <div
+                      id={appsPanelId}
+                      className="border-t border-slate-800/80 bg-[#0E1420] px-5 py-4"
+                    >
+                      <DeviceAppsPanel target={target} />
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
