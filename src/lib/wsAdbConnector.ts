@@ -95,9 +95,12 @@ export class WebSocketAdbServerConnector implements AdbServerClient.ServerConnec
             controller.enqueue(new Uint8Array(event.data));
           }
         });
-        ws.addEventListener("close", () => {
+        ws.addEventListener("close", (event) => {
           signal?.removeEventListener("abort", onAbort);
           resolveClosed();
+          if (event.code !== 1000 && event.code !== 1005) {
+            console.warn("[adb-bridge] WebSocket closed:", event.code, event.reason);
+          }
           if (!streamClosed) {
             streamClosed = true;
             try {
@@ -120,7 +123,10 @@ export class WebSocketAdbServerConnector implements AdbServerClient.ServerConnec
           }
         });
       },
-      cancel() {
+      cancel(reason) {
+        if (reason !== undefined) {
+          console.warn("[adb-bridge] Readable stream canceled:", reason);
+        }
         streamClosed = true;
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
           ws.close();

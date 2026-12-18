@@ -12,7 +12,7 @@ import {
   ReadableStream,
   TransformStream,
 } from "@yume-chan/stream-extra";
-import { decodeUtf8 } from "@yume-chan/struct";
+import { decodeUtf8, type AsyncExactReadable } from "@yume-chan/struct";
 
 const PACKET_FLAG_SESSION_HIGH = 0x80000000;
 const PACKET_FLAG_CONFIG = 1n << 62n;
@@ -64,6 +64,42 @@ export class AdbScrcpyOptions5_1 extends AdbScrcpyOptions3_3_3<true> {
     super(baseInit, { version: "5.1", ...clientOptions });
     this.flexDisplay = flexDisplay;
     this.onSessionSize = onSessionSize;
+
+    // When clipboardAutosync is false, @yume-chan/scrcpy omits parsers for
+    // TYPE_CLIPBOARD (0) and TYPE_ACK_CLIPBOARD (1). If scrcpy-server still
+    // emits either message, AdbScrcpyClient.#parseDeviceMessages throws and
+    // cancels the entire bidirectional control stream (closing the WebSocket).
+    if (this.value.control) {
+      const existing = this.deviceMessageParsers.parsers;
+      if (!existing[0]) {
+        this.deviceMessageParsers.add({
+          id: 0,
+          async parse(_id: number, stream: AsyncExactReadable): Promise<undefined> {
+            const lenBytes = await stream.readExactly(4);
+            const len = new DataView(
+              lenBytes.buffer,
+              lenBytes.byteOffset,
+              lenBytes.byteLength,
+            ).getUint32(0, false);
+            if (len > 0) {
+              await stream.readExactly(len);
+            }
+          },
+          close() {},
+          error() {},
+        });
+      }
+      if (!existing[1]) {
+        this.deviceMessageParsers.add({
+          id: 1,
+          async parse(_id: number, stream: AsyncExactReadable): Promise<undefined> {
+            await stream.readExactly(8);
+          },
+          close() {},
+          error() {},
+        });
+      }
+    }
   }
 
   override serialize(): string[] {
