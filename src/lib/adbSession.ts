@@ -46,6 +46,26 @@ export type ConnectedDeviceTarget =
       device: AdbServerClient.Device;
     };
 
+export function dedupeDeviceTargets(
+  targets: readonly ConnectedDeviceTarget[],
+): ConnectedDeviceTarget[] {
+  const unique = new Map<string, ConnectedDeviceTarget>();
+  for (const target of targets) {
+    const key = target.serial || target.id;
+    const existing = unique.get(key);
+    if (!existing) {
+      unique.set(key, target);
+      continue;
+    }
+    const existingReady = existing.kind === "webusb" || existing.state === "device";
+    const nextReady = target.kind === "webusb" || target.state === "device";
+    if (!existingReady && nextReady) {
+      unique.set(key, target);
+    }
+  }
+  return Array.from(unique.values());
+}
+
 export type SessionPhase =
   | "connecting-usb"
   | "connecting-bridge"
@@ -114,7 +134,9 @@ export class ScrcpyVirtualDisplaySession {
     canvas: HTMLCanvasElement,
     initialSize: VirtualDisplayDimensions,
     callbacks: ScrcpySessionCallbacks,
+    startApp?: string,
   ): Promise<void> {
+    const appToLaunch = startApp?.trim() || undefined;
     if (!WebCodecsVideoDecoder.isSupported) {
       throw new Error(
         "WebCodecs VideoDecoder is not supported in this browser. Use a current Chromium or Firefox browser over HTTPS or localhost.",
@@ -189,7 +211,7 @@ export class ScrcpyVirtualDisplaySession {
         newDisplay: new ScrcpyNewDisplay(initialSize.width, initialSize.height),
         flexDisplay: true,
         vdDestroyContent: true,
-        vdSystemDecorations: true,
+        vdSystemDecorations: !appToLaunch,
         tunnelForward: target.kind === "server",
         audio: false,
         videoCodec: "h264",
@@ -258,6 +280,19 @@ export class ScrcpyVirtualDisplaySession {
       }
 
       const videoStream = await client.videoStream;
+
+      if (appToLaunch) {
+        if (!client.controller) {
+          throw new Error("Scrcpy control is unavailable; cannot start the selected app.");
+        }
+        try {
+          await client.controller.startApp(appToLaunch);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new Error(`Could not launch ${appToLaunch}: ${reason}`);
+        }
+      }
+
       const renderer = WebGLVideoFrameRenderer.isSupported
         ? new WebGLVideoFrameRenderer(canvas)
         : new BitmapVideoFrameRenderer(canvas);

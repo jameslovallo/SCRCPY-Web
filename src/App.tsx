@@ -7,7 +7,13 @@ import {
 import { WebCodecsVideoDecoder } from "@yume-chan/scrcpy-decoder-webcodecs";
 import { DeviceList, type ConnectionMode } from "./components/DeviceList";
 import { VirtualDisplayStage } from "./components/VirtualDisplayStage";
-import type { ConnectedDeviceTarget } from "./lib/adbSession";
+import { dedupeDeviceTargets, type ConnectedDeviceTarget } from "./lib/adbSession";
+import {
+  DEVICE_QUERY_PARAM,
+  readLaunchParams,
+  START_APP_QUERY_PARAM,
+  type LaunchParams,
+} from "./lib/launchParams";
 import {
   DEFAULT_ADB_BRIDGE_URL,
   normalizeBridgeUrl,
@@ -55,6 +61,7 @@ export default function App() {
   const [webUsbDevices, setWebUsbDevices] = useState<readonly ConnectedDeviceTarget[]>([]);
   const [serverDevices, setServerDevices] = useState<readonly ConnectedDeviceTarget[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<ConnectedDeviceTarget | null>(null);
+  const [launchParams, setLaunchParams] = useState<LaunchParams>(() => readLaunchParams());
   const [isPairing, setIsPairing] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<"disconnected" | "connecting" | "connected">(
     "disconnected",
@@ -64,6 +71,7 @@ export default function App() {
   const serverCleanupRef = useRef<(() => void) | null>(null);
   const bridgeAttemptIdRef = useRef(0);
   const bridgeProbeInFlightRef = useRef(false);
+  const autoStartKeyRef = useRef<string | null>(null);
 
   const stopBridgeObserver = useCallback(() => {
     bridgeAttemptIdRef.current += 1;
@@ -93,14 +101,16 @@ export default function App() {
     const mapDevices = (
       list: readonly AdbDaemonWebUsbDevice[],
     ): ConnectedDeviceTarget[] =>
-      list.map((device) => ({
-        kind: "webusb",
-        id: `webusb:${device.serial}`,
-        name: device.name || "Android Device",
-        serial: device.serial,
-        transportLabel: "USB",
-        device,
-      }));
+      dedupeDeviceTargets(
+        list.map((device) => ({
+          kind: "webusb",
+          id: `webusb:${device.serial}`,
+          name: device.name || "Android Device",
+          serial: device.serial,
+          transportLabel: "USB",
+          device,
+        })),
+      );
 
     manager
       .trackDevices()
@@ -140,6 +150,8 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      autoStartKeyRef.current = null;
+      setLaunchParams(readLaunchParams());
       setSelectedTarget(null);
     };
     window.addEventListener("popstate", handlePopState);
@@ -182,16 +194,18 @@ export default function App() {
       const mapServerDevices = (
         list: readonly AdbServerClient.Device[],
       ): ConnectedDeviceTarget[] =>
-        list.map((device) => ({
-          kind: "server",
-          id: `server:${device.transportId.toString()}`,
-          name: formatServerDeviceName(device),
-          serial: device.serial,
-          transportLabel: device.serial.includes(":") ? "Wi-Fi" : "USB",
-          state: device.state,
-          client,
-          device,
-        }));
+        dedupeDeviceTargets(
+          list.map((device) => ({
+            kind: "server",
+            id: `server:${device.transportId.toString()}`,
+            name: formatServerDeviceName(device),
+            serial: device.serial,
+            transportLabel: device.serial.includes(":") ? "Wi-Fi" : "USB",
+            state: device.state,
+            client,
+            device,
+          })),
+        );
 
       setErrorMessage(null);
       setServerDevices(mapServerDevices(observer.current));
@@ -259,14 +273,16 @@ export default function App() {
       if (device) {
         const current = await manager.getDevices();
         setWebUsbDevices(
-          current.map((d) => ({
-            kind: "webusb",
-            id: `webusb:${d.serial}`,
-            name: d.name || "Android Device",
-            serial: d.serial,
-            transportLabel: "USB",
-            device: d,
-          })),
+          dedupeDeviceTargets(
+            current.map((d) => ({
+              kind: "webusb",
+              id: `webusb:${d.serial}`,
+              name: d.name || "Android Device",
+              serial: d.serial,
+              transportLabel: "USB",
+              device: d,
+            })),
+          ),
         );
       }
     } catch (err) {
@@ -283,7 +299,55 @@ export default function App() {
     setSelectedTarget(target);
   };
 
+  useEffect(() => {
+    if (!launchParams.startApp || selectedTarget) {
+      return;
+    }
+
+    const key = `${launchParams.startApp}\u0000${launchParams.device ?? ""}`;
+    if (autoStartKeyRef.current === key) {
+      return;
+    }
+
+    const available = mode === "webusb" ? webUsbDevices : serverDevices;
+    const ready = available.filter(
+      (target) => target.kind === "webusb" || target.state === "device",
+    );
+    if (ready.length === 0) {
+      return;
+    }
+
+    const target = launchParams.device
+      ? ready.find(
+          (candidate) =>
+            candidate.serial === launchParams.device ||
+            candidate.id === launchParams.device,
+        )
+      : ready[0];
+    if (!target) {
+      return;
+    }
+
+    autoStartKeyRef.current = key;
+    setSelectedTarget(target);
+  }, [launchParams, mode, selectedTarget, serverDevices, webUsbDevices]);
+
   const handleDisconnectSession = () => {
+    const url = new URL(window.location.href);
+    const hadLaunchParams =
+      url.searchParams.has(START_APP_QUERY_PARAM) ||
+      url.searchParams.has(DEVICE_QUERY_PARAM);
+    if (hadLaunchParams) {
+      url.searchParams.delete(START_APP_QUERY_PARAM);
+      url.searchParams.delete(DEVICE_QUERY_PARAM);
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(window.history.state, "", nextUrl);
+      autoStartKeyRef.current = null;
+      setLaunchParams({ startApp: null, device: null });
+      setSelectedTarget(null);
+      return;
+    }
+
     if (window.history.state && window.history.state.scrcpySession) {
       window.history.back();
     } else {
@@ -295,6 +359,7 @@ export default function App() {
     return (
       <VirtualDisplayStage
         target={selectedTarget}
+        startApp={launchParams.startApp}
         onDisconnect={handleDisconnectSession}
       />
     );

@@ -21,6 +21,7 @@ import {
 
 interface VirtualDisplayStageProps {
   target: ConnectedDeviceTarget;
+  startApp?: string | null;
   onDisconnect: () => void;
 }
 
@@ -41,7 +42,7 @@ function getButtonFlag(button: number): AndroidMotionEventButton {
   }
 }
 
-export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStageProps) {
+export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualDisplayStageProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<ScrcpyVirtualDisplaySession | null>(null);
@@ -86,21 +87,27 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
     let cancelled = false;
 
     session
-      .start(target, canvas, initialSize, {
-        onPhaseChange(nextPhase, detail) {
-          if (cancelled) return;
-          setPhase(nextPhase);
-          if (detail) setStatusDetail(detail);
+      .start(
+        target,
+        canvas,
+        initialSize,
+        {
+          onPhaseChange(nextPhase, detail) {
+            if (cancelled) return;
+            setPhase(nextPhase);
+            if (detail) setStatusDetail(detail);
+          },
+          onVideoSizeChange() {
+            // Virtual display resizes smoothly to fill the stage
+          },
+          onExit(reason) {
+            if (cancelled) return;
+            setPhase("error");
+            setErrorMsg(reason || "Connection closed.");
+          },
         },
-        onVideoSizeChange() {
-          // Virtual display resizes smoothly to fill the stage
-        },
-        onExit(reason) {
-          if (cancelled) return;
-          setPhase("error");
-          setErrorMsg(reason || "Connection closed.");
-        },
-      })
+        startApp ?? undefined,
+      )
       .catch((err) => {
         if (cancelled) return;
         setPhase("error");
@@ -112,7 +119,7 @@ export function VirtualDisplayStage({ target, onDisconnect }: VirtualDisplayStag
       sessionRef.current = null;
       void session.dispose();
     };
-  }, [target]);
+  }, [target, startApp]);
 
   useEffect(() => {
     return startSession();
