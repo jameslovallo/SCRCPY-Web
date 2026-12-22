@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LayoutGrid, Package, RefreshCw } from "lucide-react";
+import { Package, RefreshCw } from "lucide-react";
 import type { DeviceConnectionTarget } from "../lib/adbSession";
 import {
   deleteCachedAppIcons,
@@ -29,8 +29,6 @@ interface DeviceAppsPanelProps {
 export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
   const [apps, setApps] = useState<InstalledApp[] | null>(null);
   const [iconUrls, setIconUrls] = useState<Record<string, string>>({});
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isLoadingIcons, setIsLoadingIcons] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -46,8 +44,6 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
 
     setApps(null);
     setIconUrls({});
-    setIsRefreshing(true);
-    setIsLoadingIcons(false);
     setError(null);
 
     const createIconUrl = (packageName: string, blob: Blob) => {
@@ -129,11 +125,9 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
 
         setApps(list);
         syncIconUrlsState();
-        setIsRefreshing(false);
         void saveCachedDeviceApps(deviceId, list);
 
         const queue = list.filter((app) => !iconUrlsByPackage.has(app.packageName));
-        setIsLoadingIcons(queue.length > 0);
 
         const worker = async () => {
           while (!cancelled && queue.length > 0) {
@@ -179,10 +173,6 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
         }
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (!cancelled) {
-          setIsRefreshing(false);
-          setIsLoadingIcons(false);
-        }
         await session?.close();
       }
     })();
@@ -198,24 +188,7 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
   }, [target.id, target.deviceId, attempt]);
 
   return (
-    <div className="min-w-0">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-slate-400">
-          <LayoutGrid className="h-3.5 w-3.5" />
-          <span>Installed apps</span>
-          {apps && (
-            <span className="font-normal normal-case tracking-normal text-slate-500">
-              ({apps.length})
-            </span>
-          )}
-        </div>
-        {isRefreshing ? (
-          <span className="text-xs text-slate-500">Refreshing...</span>
-        ) : isLoadingIcons ? (
-          <span className="text-xs text-slate-500">Loading icons...</span>
-        ) : null}
-      </div>
-
+    <div className="min-w-0 p-5">
       {error && (
         <div
           className={`flex items-center justify-between gap-3 rounded-lg border border-red-900/60 bg-red-950/30 px-3 py-2 text-sm text-red-200 ${
@@ -246,7 +219,7 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
           No launchable apps were found.
         </p>
       ) : (
-        <ul className="grid max-h-80 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+        <ul className="grid grid-cols-2 content-start gap-2 sm:grid-cols-3">
           {apps.map((app) => {
             const iconUrl = iconUrls[app.packageName];
             const startAppUrl = buildStartAppUrl(app.packageName, target.deviceId);

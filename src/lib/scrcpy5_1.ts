@@ -20,7 +20,8 @@ const PACKET_FLAG_KEY_FRAME = 1n << 61n;
 
 export const CONTROL_MSG_TYPE_RESIZE_DISPLAY = 21;
 
-export interface ScrcpyOptions5_1Init extends ScrcpyOptions3_3_3.Init<true> {
+export interface ScrcpyOptions5_1Init<CaptureVideo extends boolean = true>
+  extends ScrcpyOptions3_3_3.Init<CaptureVideo> {
   flexDisplay?: boolean;
   onSessionSize?: (width: number, height: number, isClientResize: boolean) => void;
 }
@@ -51,7 +52,9 @@ function toCodecId(codec: string): ScrcpyVideoCodecId {
   }
 }
 
-export class AdbScrcpyOptions5_1 extends AdbScrcpyOptions3_3_3<true> {
+export class AdbScrcpyOptions5_1<
+  CaptureVideo extends boolean = true,
+> extends AdbScrcpyOptions3_3_3<CaptureVideo> {
   readonly flexDisplay: boolean;
   readonly onSessionSize?: (
     width: number,
@@ -59,7 +62,10 @@ export class AdbScrcpyOptions5_1 extends AdbScrcpyOptions3_3_3<true> {
     isClientResize: boolean,
   ) => void;
 
-  constructor(init: ScrcpyOptions5_1Init, clientOptions?: AdbScrcpyClientOptions) {
+  constructor(
+    init: ScrcpyOptions5_1Init<CaptureVideo>,
+    clientOptions?: AdbScrcpyClientOptions,
+  ) {
     const { flexDisplay = true, onSessionSize, ...baseInit } = init;
     super(baseInit, { version: "5.1", ...clientOptions });
     this.flexDisplay = flexDisplay;

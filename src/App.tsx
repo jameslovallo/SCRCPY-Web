@@ -12,6 +12,7 @@ import {
   pickPreferredConnection,
   type DeviceConnectionTarget,
   type DeviceGroup,
+  type DeviceSessionMode,
 } from "./lib/adbSession";
 import { getCanonicalDeviceSerial, isWirelessSerial } from "./lib/deviceId";
 import {
@@ -69,6 +70,7 @@ export default function App() {
   const [webUsbDevices, setWebUsbDevices] = useState<readonly DeviceGroup[]>([]);
   const [serverDevices, setServerDevices] = useState<readonly DeviceGroup[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<DeviceConnectionTarget | null>(null);
+  const [selectedSessionMode, setSelectedSessionMode] = useState<DeviceSessionMode>("desktop");
   const [launchParams, setLaunchParams] = useState<LaunchParams>(() => readLaunchParams());
   const [isPairing, setIsPairing] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<"disconnected" | "connecting" | "connected">(
@@ -315,8 +317,12 @@ export default function App() {
     }
   };
 
-  const handleSelectDevice = (target: DeviceConnectionTarget) => {
+  const handleSelectDevice = (
+    target: DeviceConnectionTarget,
+    sessionMode: DeviceSessionMode,
+  ) => {
     window.history.pushState({ scrcpySession: true }, "");
+    setSelectedSessionMode(sessionMode);
     setSelectedTarget(target);
   };
 
@@ -352,6 +358,7 @@ export default function App() {
     }
 
     autoStartKeyRef.current = key;
+    setSelectedSessionMode("desktop");
     setSelectedTarget(target);
   }, [launchParams, mode, selectedTarget, serverDevices, webUsbDevices]);
 
@@ -388,6 +395,7 @@ export default function App() {
       <VirtualDisplayStage
         target={selectedTarget}
         startApp={launchParams.startApp}
+        sessionMode={launchParams.startApp ? "desktop" : selectedSessionMode}
         onDisconnect={handleDisconnectSession}
       />
     );

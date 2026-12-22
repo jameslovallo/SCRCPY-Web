@@ -6,11 +6,12 @@ import {
   AndroidMotionEventAction,
   AndroidMotionEventButton,
 } from "@yume-chan/scrcpy";
-import { RotateCw } from "lucide-react";
+import { MousePointer2, RotateCw } from "lucide-react";
 import {
   normalizeDisplaySize,
   ScrcpyVirtualDisplaySession,
   type DeviceConnectionTarget,
+  type DeviceSessionMode,
   type SessionPhase,
 } from "../lib/adbSession";
 import {
@@ -27,6 +28,7 @@ import {
 interface VirtualDisplayStageProps {
   target: DeviceConnectionTarget;
   startApp?: string | null;
+  sessionMode?: DeviceSessionMode;
   onDisconnect: () => void;
 }
 
@@ -47,11 +49,21 @@ function getButtonFlag(button: number): AndroidMotionEventButton {
   }
 }
 
-export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualDisplayStageProps) {
+export function VirtualDisplayStage({
+  target,
+  startApp,
+  sessionMode = "desktop",
+  onDisconnect,
+}: VirtualDisplayStageProps) {
+  const effectiveMode: DeviceSessionMode = startApp ? "desktop" : sessionMode;
+  const isControlOnly = effectiveMode === "control";
+  const isDesktopMode = effectiveMode === "desktop";
+
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<ScrcpyVirtualDisplaySession | null>(null);
   const resizeTimerRef = useRef<number | null>(null);
+  const wheelAccumRef = useRef({ x: 0, y: 0 });
 
   const initialPhase: SessionPhase =
     target.kind === "webusb" ? "connecting-usb" : "connecting-bridge";
@@ -64,6 +76,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
   const [statusDetail, setStatusDetail] = useState<string>(initialDetail);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
 
   const handleBrowserNavigation = useCallback(
     (direction: LaunchAppHistoryDirection) => {
@@ -89,7 +102,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
   const startSession = useCallback(() => {
     const canvas = canvasRef.current;
     const stage = stageRef.current;
-    if (!canvas || !stage) {
+    if (!stage || (!isControlOnly && !canvas)) {
       return () => {};
     }
 
@@ -115,7 +128,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
     session
       .start(
         target,
-        canvas,
+        isControlOnly ? null : canvas,
         initialSize,
         {
           onPhaseChange(nextPhase, detail) {
@@ -124,7 +137,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
             if (detail) setStatusDetail(detail);
           },
           onVideoSizeChange() {
-            // Virtual display resizes smoothly to fill the stage
+            // Virtual display resizes smoothly to fill the stage; mirror tracks device size
           },
           onExit(reason) {
             if (cancelled) return;
@@ -133,6 +146,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
           },
         },
         startApp ?? undefined,
+        effectiveMode,
       )
       .catch((err) => {
         if (cancelled) return;
@@ -143,9 +157,12 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
     return () => {
       cancelled = true;
       sessionRef.current = null;
+      if (document.pointerLockElement === stage) {
+        document.exitPointerLock?.();
+      }
       void session.dispose();
     };
-  }, [target, startApp]);
+  }, [target, startApp, effectiveMode, isControlOnly]);
 
   useEffect(() => {
     return startSession();
@@ -153,6 +170,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
 
   // Gracefully resize virtual display via flex-display (-x) when container resizes
   useEffect(() => {
+    if (!isDesktopMode) return;
     const stage = stageRef.current;
     if (!stage) return;
 
@@ -162,7 +180,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
       const { width, height } = entry.contentRect;
       if (width < 120 || height < 120) return;
 
-      const target = normalizeDisplaySize(width, height);
+      const targetSize = normalizeDisplaySize(width, height);
 
       if (resizeTimerRef.current !== null) {
         window.clearTimeout(resizeTimerRef.current);
@@ -170,7 +188,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
 
       resizeTimerRef.current = window.setTimeout(() => {
         resizeTimerRef.current = null;
-        void sessionRef.current?.resizeDisplay(target.width, target.height);
+        void sessionRef.current?.resizeDisplay(targetSize.width, targetSize.height);
       }, 120);
     });
 
@@ -183,7 +201,27 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
         resizeTimerRef.current = null;
       }
     };
-  }, []);
+  }, [isDesktopMode]);
+
+  useEffect(() => {
+    if (!isControlOnly) {
+      setIsPointerLocked(false);
+      return;
+    }
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === stageRef.current;
+      setIsPointerLocked(locked);
+      if (!locked) {
+        sessionRef.current?.releaseAllHidMouse();
+      }
+    };
+
+    document.addEventListener("pointerlockchange", onPointerLockChange);
+    return () => {
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
+    };
+  }, [isControlOnly]);
 
   const getVideoCoords = (e: React.PointerEvent<HTMLCanvasElement> | React.WheelEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -290,7 +328,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
     });
   };
 
-  const preventAuxMouseDefault = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const preventAuxMouseDefault = (e: React.MouseEvent<HTMLElement>) => {
     if (e.button === 1 || e.button === 3 || e.button === 4) {
       e.preventDefault();
     }
@@ -312,10 +350,88 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
 
   const isStreaming = phase === "streaming";
 
+  const handleControlPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isControlOnly || !isStreaming) return;
+    const stage = stageRef.current;
+    const session = sessionRef.current;
+    if (!stage || !session) return;
+
+    e.preventDefault();
+    stage.focus({ preventScroll: true });
+
+    if (document.pointerLockElement !== stage) {
+      try {
+        stage.requestPointerLock?.();
+      } catch {
+        // Ignore pointer lock rejection
+      }
+      return;
+    }
+
+    if (e.button === 3) {
+      void session.backOrScreenOn(AndroidKeyEventAction.Down);
+      return;
+    }
+    if (e.button === 4) {
+      void session.expandNotificationPanel();
+      return;
+    }
+
+    session.sendHidMouse(e.buttons & 0x07, 0, 0);
+  };
+
+  const handleControlPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isControlOnly || !isStreaming || document.pointerLockElement !== stageRef.current) {
+      return;
+    }
+    sessionRef.current?.sendHidMouse(e.buttons & 0x07, e.movementX, e.movementY);
+  };
+
+  const handleControlPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isControlOnly || !isStreaming || document.pointerLockElement !== stageRef.current) {
+      return;
+    }
+    e.preventDefault();
+
+    if (e.button === 3) {
+      void sessionRef.current?.backOrScreenOn(AndroidKeyEventAction.Up);
+      return;
+    }
+    if (e.button === 4) {
+      return;
+    }
+
+    sessionRef.current?.sendHidMouse(e.buttons & 0x07, 0, 0);
+  };
+
+  const handleControlWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!isControlOnly || !isStreaming || document.pointerLockElement !== stageRef.current) {
+      return;
+    }
+    e.preventDefault();
+
+    const accum = wheelAccumRef.current;
+    const scale = e.deltaMode === 1 ? 1 : e.deltaMode === 2 ? 3 : 1 / 40;
+    accum.x += e.deltaX * scale;
+    accum.y += e.deltaY * scale;
+
+    const stepX = Math.trunc(accum.x);
+    const stepY = Math.trunc(accum.y);
+    if (stepX !== 0 || stepY !== 0) {
+      accum.x -= stepX;
+      accum.y -= stepY;
+      sessionRef.current?.sendHidMouse(e.buttons & 0x07, 0, 0, -stepY, stepX);
+    }
+  };
+
   // Capture keyboard by default (-K / --keyboard=uhid) while streaming
   useEffect(() => {
     if (!isStreaming) return;
-    canvasRef.current?.focus({ preventScroll: true });
+    if (isControlOnly) {
+      stageRef.current?.focus({ preventScroll: true });
+    } else {
+      canvasRef.current?.focus({ preventScroll: true });
+    }
 
     const passthroughCodes = new Set(["F5", "F11", "F12"]);
 
@@ -364,6 +480,7 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
 
     const releaseAll = () => {
       sessionRef.current?.releaseAllHidKeys();
+      sessionRef.current?.releaseAllHidMouse();
     };
 
     const onVisibilityChange = () => {
@@ -384,30 +501,58 @@ export function VirtualDisplayStage({ target, startApp, onDisconnect }: VirtualD
       document.removeEventListener("visibilitychange", onVisibilityChange);
       releaseAll();
     };
-  }, [isStreaming]);
+  }, [isStreaming, isControlOnly]);
 
   return (
     <main
       ref={stageRef}
-      className="h-screen w-screen flex items-center justify-center relative overflow-hidden bg-[#080B12] select-none"
+      tabIndex={isControlOnly ? 0 : undefined}
+      onPointerDown={isControlOnly ? handleControlPointerDown : undefined}
+      onPointerMove={isControlOnly ? handleControlPointerMove : undefined}
+      onPointerUp={isControlOnly ? handleControlPointerUp : undefined}
+      onPointerCancel={isControlOnly ? handleControlPointerUp : undefined}
+      onMouseDown={isControlOnly ? preventAuxMouseDefault : undefined}
+      onMouseUp={isControlOnly ? preventAuxMouseDefault : undefined}
+      onAuxClick={isControlOnly ? preventAuxMouseDefault : undefined}
+      onWheel={isControlOnly ? handleControlWheel : undefined}
+      onContextMenu={isControlOnly ? (e) => e.preventDefault() : undefined}
+      className="h-screen w-screen flex items-center justify-center relative overflow-hidden bg-[#080B12] select-none outline-none"
     >
-      <canvas
-        key={attempt}
-        ref={canvasRef}
-        tabIndex={0}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onMouseDown={preventAuxMouseDefault}
-        onMouseUp={preventAuxMouseDefault}
-        onAuxClick={preventAuxMouseDefault}
-        onWheel={handleWheel}
-        onContextMenu={(e) => e.preventDefault()}
-        className={`max-w-full max-h-full outline-none touch-none ${
-          isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"
-        }`}
-      />
+      {!isControlOnly ? (
+        <canvas
+          key={attempt}
+          ref={canvasRef}
+          tabIndex={0}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onMouseDown={preventAuxMouseDefault}
+          onMouseUp={preventAuxMouseDefault}
+          onAuxClick={preventAuxMouseDefault}
+          onWheel={handleWheel}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`max-w-full max-h-full outline-none touch-none ${
+            isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"
+          }`}
+        />
+      ) : (
+        isStreaming && (
+          <div className="flex flex-col items-center justify-center px-6 text-center pointer-events-none">
+            <div className="w-12 h-12 rounded-xl border border-slate-700/70 bg-slate-900/80 flex items-center justify-center text-slate-300 mb-4">
+              <MousePointer2 className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-medium text-slate-100">
+              {target.name || target.serial}
+            </p>
+            <p className="mt-1.5 text-xs text-slate-400 max-w-sm">
+              {isPointerLocked
+                ? "Forwarding keyboard and mouse. Press Esc to release cursor."
+                : "Click anywhere to capture mouse and keyboard."}
+            </p>
+          </div>
+        )
+      )}
 
         {!isStreaming && phase !== "error" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">

@@ -21,8 +21,10 @@ import { ReadableStream, WritableStream } from "@yume-chan/stream-extra";
 import {
   getHidModifierBit,
   HID_KEYBOARD_REPORT_DESC,
+  HID_MOUSE_REPORT_DESC,
   mapBrowserCodeToHidUsage,
   UHID_KEYBOARD_ID,
+  UHID_MOUSE_ID,
 } from "./keyMap";
 import { AdbScrcpyOptions5_1, createResizeDisplayMessage } from "./scrcpy5_1";
 import { getCanonicalDeviceSerial } from "./deviceId";
@@ -102,6 +104,8 @@ export function dedupeDeviceTargets(
   });
 }
 
+export type DeviceSessionMode = "control" | "mirror" | "desktop";
+
 export type SessionPhase =
   | "connecting-usb"
   | "connecting-bridge"
@@ -141,7 +145,7 @@ export interface ScrcpySessionCallbacks {
 
 export class ScrcpyVirtualDisplaySession {
   #adb?: Adb;
-  #client?: AdbScrcpyClient<AdbScrcpyOptions5_1>;
+  #client?: AdbScrcpyClient<AdbScrcpyOptions5_1<boolean>>;
   #decoder?: WebCodecsVideoDecoder;
   #disposed = false;
   #videoWidth: number;
@@ -150,6 +154,9 @@ export class ScrcpyVirtualDisplaySession {
   #hidModifiers = 0;
   #hidKeys = new Set<number>();
   #uhidCreated = false;
+  #uhidMouseCreated = false;
+  #hidMouseButtons = 0;
+  #sessionMode: DeviceSessionMode = "desktop";
 
   constructor(initialSize: VirtualDisplayDimensions) {
     this.#videoWidth = initialSize.width;
@@ -167,16 +174,23 @@ export class ScrcpyVirtualDisplaySession {
 
   async start(
     target: DeviceConnectionTarget,
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | null,
     initialSize: VirtualDisplayDimensions,
     callbacks: ScrcpySessionCallbacks,
     startApp?: string,
+    sessionMode: DeviceSessionMode = "desktop",
   ): Promise<void> {
     const appToLaunch = startApp?.trim() || undefined;
-    if (!WebCodecsVideoDecoder.isSupported) {
+    const effectiveMode: DeviceSessionMode = appToLaunch ? "desktop" : sessionMode;
+    this.#sessionMode = effectiveMode;
+
+    if (effectiveMode !== "control" && !WebCodecsVideoDecoder.isSupported) {
       throw new Error(
         "WebCodecs VideoDecoder is not supported in this browser. Use a current Chromium or Firefox browser over HTTPS or localhost.",
       );
+    }
+    if (effectiveMode !== "control" && !canvas) {
+      throw new Error("Video canvas is unavailable.");
     }
 
     try {
@@ -238,31 +252,53 @@ export class ScrcpyVirtualDisplaySession {
         return;
       }
 
-      callbacks.onPhaseChange(
-        "starting-scrcpy",
-        `Launching virtual display (${initialSize.width}×${initialSize.height})...`,
-      );
+      const startMessage =
+        effectiveMode === "control"
+          ? "Starting keyboard and mouse forwarding..."
+          : effectiveMode === "mirror"
+            ? "Starting display mirror..."
+            : `Launching virtual display (${initialSize.width}×${initialSize.height})...`;
+      callbacks.onPhaseChange("starting-scrcpy", startMessage);
 
-      const options = new AdbScrcpyOptions5_1({
-        newDisplay: new ScrcpyNewDisplay(initialSize.width, initialSize.height),
-        flexDisplay: true,
-        vdDestroyContent: true,
-        vdSystemDecorations: !appToLaunch,
-        tunnelForward: target.kind === "server",
-        audio: false,
-        videoCodec: "h264",
-        videoBitRate: 8_000_000,
-        maxFps: 60,
-        stayAwake: true,
-        clipboardAutosync: false,
-        onSessionSize: (width, height) => {
-          if (width > 0 && height > 0) {
-            this.#videoWidth = width;
-            this.#videoHeight = height;
-            callbacks.onVideoSizeChange(width, height);
-          }
-        },
-      });
+      const isDesktop = effectiveMode === "desktop";
+      const isControlOnly = effectiveMode === "control";
+
+      const options = isControlOnly
+        ? new AdbScrcpyOptions5_1<boolean>({
+            flexDisplay: false,
+            tunnelForward: target.kind === "server",
+            video: false,
+            audio: false,
+            control: true,
+            stayAwake: true,
+            clipboardAutosync: false,
+          })
+        : new AdbScrcpyOptions5_1<boolean>({
+            ...(isDesktop
+              ? {
+                  newDisplay: new ScrcpyNewDisplay(initialSize.width, initialSize.height),
+                  vdDestroyContent: true,
+                  vdSystemDecorations: !appToLaunch,
+                }
+              : {}),
+            flexDisplay: isDesktop,
+            tunnelForward: target.kind === "server",
+            video: true,
+            audio: false,
+            control: true,
+            videoCodec: "h264",
+            videoBitRate: 8_000_000,
+            maxFps: 60,
+            stayAwake: true,
+            clipboardAutosync: false,
+            onSessionSize: (width, height) => {
+              if (width > 0 && height > 0) {
+                this.#videoWidth = width;
+                this.#videoHeight = height;
+                callbacks.onVideoSizeChange(width, height);
+              }
+            },
+          });
 
       const client = await AdbScrcpyClient.start(adb, DefaultServerPath, options);
       this.#client = client;
@@ -311,52 +347,79 @@ export class ScrcpyVirtualDisplaySession {
             this.#uhidCreated = true;
           })
           .catch((err) => {
-            console.error("[scrcpy] uHidCreate failed:", err);
+            console.error("[scrcpy] uHidCreate keyboard failed:", err);
           });
+
+        if (isControlOnly) {
+          await client.controller
+            .uHidCreate({
+              id: UHID_MOUSE_ID,
+              vendorId: 0,
+              productId: 0,
+              name: "scrcpy",
+              data: HID_MOUSE_REPORT_DESC,
+            })
+            .then(() => {
+              this.#uhidMouseCreated = true;
+            })
+            .catch((err) => {
+              console.error("[scrcpy] uHidCreate mouse failed:", err);
+            });
+        }
       }
 
-      const videoStream = await client.videoStream;
-
-      if (appToLaunch) {
+      if (isControlOnly) {
         if (!client.controller) {
-          throw new Error("Scrcpy control is unavailable; cannot start the selected app.");
+          throw new Error("Scrcpy control channel is unavailable.");
         }
-        try {
-          await client.controller.startApp(appToLaunch);
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          throw new Error(`Could not launch ${appToLaunch}: ${reason}`);
+        callbacks.onPhaseChange("streaming");
+      } else {
+        const videoStream = await client.videoStream;
+        if (!videoStream) {
+          throw new Error("Scrcpy video stream is unavailable.");
         }
-      }
 
-      const renderer = WebGLVideoFrameRenderer.isSupported
-        ? new WebGLVideoFrameRenderer(canvas)
-        : new BitmapVideoFrameRenderer(canvas);
-
-      const decoder = new WebCodecsVideoDecoder({
-        codec: videoStream.metadata.codec,
-        renderer,
-      });
-      this.#decoder = decoder;
-
-      decoder.sizeChanged(({ width, height }) => {
-        if (width > 0 && height > 0) {
-          this.#videoWidth = width;
-          this.#videoHeight = height;
-          callbacks.onVideoSizeChange(width, height);
+        if (appToLaunch) {
+          if (!client.controller) {
+            throw new Error("Scrcpy control is unavailable; cannot start the selected app.");
+          }
+          try {
+            await client.controller.startApp(appToLaunch);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`Could not launch ${appToLaunch}: ${reason}`);
+          }
         }
-      });
 
-      callbacks.onPhaseChange("streaming");
+        const renderer = WebGLVideoFrameRenderer.isSupported
+          ? new WebGLVideoFrameRenderer(canvas!)
+          : new BitmapVideoFrameRenderer(canvas!);
 
-      videoStream.stream
-        .pipeTo(decoder.writable)
-        .catch((err) => {
-          if (!this.#disposed) {
-            const msg = err instanceof Error ? err.message : String(err);
-            callbacks.onExit(msg);
+        const decoder = new WebCodecsVideoDecoder({
+          codec: videoStream.metadata.codec,
+          renderer,
+        });
+        this.#decoder = decoder;
+
+        decoder.sizeChanged(({ width, height }) => {
+          if (width > 0 && height > 0) {
+            this.#videoWidth = width;
+            this.#videoHeight = height;
+            callbacks.onVideoSizeChange(width, height);
           }
         });
+
+        callbacks.onPhaseChange("streaming");
+
+        videoStream.stream
+          .pipeTo(decoder.writable)
+          .catch((err) => {
+            if (!this.#disposed) {
+              const msg = err instanceof Error ? err.message : String(err);
+              callbacks.onExit(msg);
+            }
+          });
+      }
 
       client.exited
         .then(() => {
@@ -392,7 +455,7 @@ export class ScrcpyVirtualDisplaySession {
   }
 
   async resizeDisplay(width: number, height: number): Promise<void> {
-    if (this.#disposed || !this.#client?.controller) {
+    if (this.#disposed || this.#sessionMode !== "desktop" || !this.#client?.controller) {
       return;
     }
 
@@ -582,6 +645,85 @@ export class ScrcpyVirtualDisplaySession {
     void this.#sendHidReport();
   }
 
+  async #sendHidMouseReport(
+    buttons: number,
+    dx: number,
+    dy: number,
+    vScroll: number,
+    hScroll: number,
+  ): Promise<void> {
+    const controller = this.#client?.controller;
+    if (!controller || this.#disposed || !this.#uhidMouseCreated) {
+      return;
+    }
+
+    const report = new Uint8Array(5);
+    const view = new DataView(report.buffer);
+    view.setUint8(0, buttons & 0x1f);
+    view.setInt8(1, Math.max(-127, Math.min(127, dx)));
+    view.setInt8(2, Math.max(-127, Math.min(127, dy)));
+    view.setInt8(3, Math.max(-127, Math.min(127, vScroll)));
+    view.setInt8(4, Math.max(-127, Math.min(127, hScroll)));
+
+    await controller
+      .uHidInput({
+        id: UHID_MOUSE_ID,
+        data: report,
+      })
+      .catch((err) => {
+        console.error("[scrcpy] uHidInput mouse failed:", err);
+      });
+  }
+
+  sendHidMouse(
+    buttons: number,
+    dx: number,
+    dy: number,
+    vScroll = 0,
+    hScroll = 0,
+  ): void {
+    if (!this.#uhidMouseCreated || this.#disposed) {
+      return;
+    }
+
+    const nextButtons = buttons & 0x1f;
+    let remX = Math.trunc(dx);
+    let remY = Math.trunc(dy);
+    let remV = Math.trunc(vScroll);
+    let remH = Math.trunc(hScroll);
+
+    const hasMotion = remX !== 0 || remY !== 0 || remV !== 0 || remH !== 0;
+    if (!hasMotion && nextButtons === this.#hidMouseButtons) {
+      return;
+    }
+    this.#hidMouseButtons = nextButtons;
+
+    if (!hasMotion) {
+      void this.#sendHidMouseReport(nextButtons, 0, 0, 0, 0);
+      return;
+    }
+
+    while (remX !== 0 || remY !== 0 || remV !== 0 || remH !== 0) {
+      const stepX = Math.max(-127, Math.min(127, remX));
+      const stepY = Math.max(-127, Math.min(127, remY));
+      const stepV = Math.max(-127, Math.min(127, remV));
+      const stepH = Math.max(-127, Math.min(127, remH));
+      remX -= stepX;
+      remY -= stepY;
+      remV -= stepV;
+      remH -= stepH;
+      void this.#sendHidMouseReport(nextButtons, stepX, stepY, stepV, stepH);
+    }
+  }
+
+  releaseAllHidMouse(): void {
+    if (!this.#uhidMouseCreated || this.#hidMouseButtons === 0) {
+      return;
+    }
+    this.#hidMouseButtons = 0;
+    void this.#sendHidMouseReport(0, 0, 0, 0, 0);
+  }
+
   async dispose(): Promise<void> {
     if (this.#disposed) {
       return;
@@ -599,6 +741,10 @@ export class ScrcpyVirtualDisplaySession {
       if (this.#uhidCreated && this.#client.controller) {
         this.#uhidCreated = false;
         await this.#client.controller.uHidDestroy(UHID_KEYBOARD_ID).catch(() => {});
+      }
+      if (this.#uhidMouseCreated && this.#client.controller) {
+        this.#uhidMouseCreated = false;
+        await this.#client.controller.uHidDestroy(UHID_MOUSE_ID).catch(() => {});
       }
       await this.#client.close().catch(() => {});
       this.#client = undefined;
