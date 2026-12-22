@@ -270,6 +270,7 @@ export class ScrcpyVirtualDisplaySession {
             video: false,
             audio: false,
             control: true,
+            sendDeviceMeta: false,
             stayAwake: true,
             clipboardAutosync: false,
           })
