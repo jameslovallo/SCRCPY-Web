@@ -13,6 +13,7 @@ import {
   type InstalledAppsSession,
 } from "../lib/installedApps";
 import { buildStartAppUrl } from "../lib/launchParams";
+import { normalizeAppIconBlob } from "../lib/normalizeIcon";
 
 const ICON_CONCURRENCY = 4;
 
@@ -61,6 +62,15 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
       setIconUrls(Object.fromEntries(iconUrlsByPackage));
     };
 
+    const attachNormalizedIcon = async (packageName: string, rawBlob: Blob) => {
+      const normalizedBlob = await normalizeAppIconBlob(rawBlob);
+      if (cancelled) {
+        return;
+      }
+      createIconUrl(packageName, normalizedBlob);
+      syncIconUrlsState();
+    };
+
     void (async () => {
       try {
         const cached = await loadCachedDeviceApps(deviceId);
@@ -75,14 +85,18 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
           }
 
           if (cached.apps.length > 0) {
-            for (const app of cached.apps) {
-              const blob = iconBlobsByPackage.get(app.packageName);
-              if (blob) {
-                createIconUrl(app.packageName, blob);
-              }
-            }
             setApps(cached.apps);
-            syncIconUrlsState();
+            await Promise.all(
+              cached.apps.map(async (app) => {
+                const blob = iconBlobsByPackage.get(app.packageName);
+                if (blob) {
+                  await attachNormalizedIcon(app.packageName, blob);
+                }
+              }),
+            );
+            if (cancelled) {
+              return;
+            }
           }
         }
 
@@ -113,14 +127,19 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
           void deleteCachedAppIcons(deviceId, removedPackages);
         }
 
-        for (const app of list) {
-          if (iconUrlsByPackage.has(app.packageName)) {
-            continue;
-          }
-          const blob = iconBlobsByPackage.get(app.packageName);
-          if (blob) {
-            createIconUrl(app.packageName, blob);
-          }
+        await Promise.all(
+          list.map(async (app) => {
+            if (iconUrlsByPackage.has(app.packageName)) {
+              return;
+            }
+            const blob = iconBlobsByPackage.get(app.packageName);
+            if (blob) {
+              await attachNormalizedIcon(app.packageName, blob);
+            }
+          }),
+        );
+        if (cancelled) {
+          return;
         }
 
         setApps(list);
@@ -156,8 +175,7 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
               return;
             }
 
-            createIconUrl(app.packageName, blob);
-            syncIconUrlsState();
+            await attachNormalizedIcon(app.packageName, blob);
           }
         };
 
@@ -238,10 +256,10 @@ export function DeviceAppsPanel({ target }: DeviceAppsPanelProps) {
                       src={iconUrl}
                       alt=""
                       draggable={false}
-                      className="h-8 w-8 shrink-0 rounded-md object-contain"
+                      className="h-8 w-8 shrink-0 rounded-full object-cover"
                     />
                   ) : (
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700/70 bg-slate-800/70 text-slate-500">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-700/70 bg-slate-800/70 text-slate-500">
                       <Package className="h-4 w-4" />
                     </span>
                   )}
