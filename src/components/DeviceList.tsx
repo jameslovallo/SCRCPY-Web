@@ -33,6 +33,81 @@ const CAPSULE_OPTIONS: readonly {
   { mode: "control", label: "Cursor mode (keyboard and mouse only)", Icon: MousePointer2 },
 ];
 
+const CAPSULE_LEFT_CLASSES = ["left-1", "left-[38px]", "left-[72px]", "left-[106px]"] as const;
+const CAPSULE_RIGHT_CLASSES = ["right-[106px]", "right-[72px]", "right-[38px]", "right-1"] as const;
+
+interface ModeCapsuleProps {
+  deviceName: string;
+  selectedMode: DeviceCapsuleMode;
+  disabled: boolean;
+  appsOpen: boolean;
+  appsPanelId: string;
+  onModeSelect: (mode: DeviceCapsuleMode) => void;
+}
+
+function ModeCapsule({
+  deviceName,
+  selectedMode,
+  disabled,
+  appsOpen,
+  appsPanelId,
+  onModeSelect,
+}: ModeCapsuleProps) {
+  const [slideDirection, setSlideDirection] = useState<"left" | "right">("right");
+  const activeIndex = Math.max(
+    0,
+    CAPSULE_OPTIONS.findIndex((option) => option.mode === selectedMode),
+  );
+
+  return (
+    <div
+      role="group"
+      aria-label={`Connection mode for ${deviceName}`}
+      className="relative inline-flex items-center gap-0.5 rounded-full border border-slate-700/80 bg-[#0D131F] p-1 shrink-0"
+    >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1 bottom-1 rounded-full bg-blue-500/20 ring-1 ring-blue-500/45 motion-reduce:transition-none ${
+          CAPSULE_LEFT_CLASSES[activeIndex]
+        } ${CAPSULE_RIGHT_CLASSES[activeIndex]} ${
+          slideDirection === "right"
+            ? "[transition:right_170ms_cubic-bezier(0.22,1,0.36,1),left_270ms_cubic-bezier(0.22,1,0.36,1)_55ms]"
+            : "[transition:left_170ms_cubic-bezier(0.22,1,0.36,1),right_270ms_cubic-bezier(0.22,1,0.36,1)_55ms]"
+        } ${disabled ? "opacity-40" : "opacity-100"}`}
+      />
+
+      {CAPSULE_OPTIONS.map(({ mode: optionMode, label, Icon }, index) => {
+        const isActive = selectedMode === optionMode;
+        return (
+          <button
+            key={optionMode}
+            type="button"
+            onClick={() => {
+              if (index !== activeIndex) {
+                setSlideDirection(index > activeIndex ? "right" : "left");
+              }
+              onModeSelect(optionMode);
+            }}
+            disabled={disabled}
+            aria-label={label}
+            aria-pressed={isActive}
+            aria-expanded={optionMode === "apps" ? appsOpen : undefined}
+            aria-controls={optionMode === "apps" ? appsPanelId : undefined}
+            title={label}
+            className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40 ${
+              isActive
+                ? "text-blue-300"
+                : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function useDrawerPresence(isOpen: boolean, durationMs = DRAWER_ANIMATION_MS) {
   const [mounted, setMounted] = useState(isOpen);
   const [visible, setVisible] = useState(isOpen);
@@ -150,35 +225,14 @@ function DeviceRowCard({
         )}
       </button>
 
-      <div
-        role="group"
-        aria-label={`Connection mode for ${device.name || "Android Device"}`}
-        className="inline-flex items-center gap-0.5 rounded-full border border-slate-700/80 bg-[#0D131F] p-1 shrink-0"
-      >
-        {CAPSULE_OPTIONS.map(({ mode: optionMode, label, Icon }) => {
-          const isActive = selectedMode === optionMode;
-          return (
-            <button
-              key={optionMode}
-              type="button"
-              onClick={() => onModeSelect(optionMode)}
-              disabled={!preferredConnection}
-              aria-label={label}
-              aria-pressed={isActive}
-              aria-expanded={optionMode === "apps" ? appsOpen : undefined}
-              aria-controls={optionMode === "apps" ? appsPanelId : undefined}
-              title={label}
-              className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40 ${
-                isActive
-                  ? "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/45"
-                  : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-200"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-            </button>
-          );
-        })}
-      </div>
+      <ModeCapsule
+        deviceName={device.name || "Android Device"}
+        selectedMode={selectedMode}
+        disabled={!preferredConnection}
+        appsOpen={appsOpen}
+        appsPanelId={appsPanelId}
+        onModeSelect={onModeSelect}
+      />
     </div>
   );
 
