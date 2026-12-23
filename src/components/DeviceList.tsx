@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import type { AdbServerClient } from "@yume-chan/adb";
 import {
   Download,
   LayoutGrid,
   Monitor,
   MousePointer2,
   Plus,
+  QrCode,
   Smartphone,
   Usb,
   Wifi,
@@ -16,6 +18,7 @@ import {
   type DeviceSessionMode,
 } from "../lib/adbSession";
 import { DeviceAppsPanel } from "./DeviceAppsPanel";
+import { WirelessPairModal } from "./WirelessPairModal";
 
 export type ConnectionMode = "webusb" | "server";
 type DeviceCapsuleMode = DeviceSessionMode | "apps";
@@ -298,7 +301,8 @@ interface DeviceListProps {
   isWebUsbSupported: boolean;
   isWebCodecsSupported: boolean;
   isPairing: boolean;
-  bridgeStatus: "disconnected" | "connecting" | "connected";
+  bridgeStatus: "disconnected" | "connecting" | "adb-offline" | "connected";
+  adbServerClient?: AdbServerClient | null;
   errorMessage: string | null;
   onModeChange: (mode: ConnectionMode) => void;
   onPairDevice: () => void;
@@ -319,6 +323,7 @@ export function DeviceList({
   isWebCodecsSupported,
   isPairing,
   bridgeStatus,
+  adbServerClient = null,
   errorMessage,
   onModeChange,
   onPairDevice,
@@ -327,6 +332,7 @@ export function DeviceList({
   const showWebUsbWarning = mode === "webusb" && !isWebUsbSupported;
   const showWebCodecsWarning = !isWebCodecsSupported;
   const [deviceModes, setDeviceModes] = useState<Record<string, DeviceCapsuleMode>>({});
+  const [isQrPairOpen, setIsQrPairOpen] = useState(false);
 
   const setDeviceCapsuleMode = (deviceId: string, nextMode: DeviceCapsuleMode) => {
     setDeviceModes((prev) => ({ ...prev, [deviceId]: nextMode }));
@@ -389,7 +395,7 @@ export function DeviceList({
             Connected Devices
           </h1>
 
-          {mode === "webusb" && (
+          {mode === "webusb" ? (
             <button
               type="button"
               onClick={onPairDevice}
@@ -398,6 +404,21 @@ export function DeviceList({
             >
               <Plus className="w-4 h-4" />
               <span>{isPairing ? "Waiting..." : "Pair USB Device"}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsQrPairOpen(true)}
+              disabled={bridgeStatus !== "connected" || !adbServerClient}
+              title={
+                bridgeStatus !== "connected"
+                  ? "Connect the local ADB bridge and system adb first"
+                  : "Pair a device via Wireless debugging QR code"
+              }
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-700/80 bg-[#131A26] text-slate-200 hover:bg-slate-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>Pair via QR</span>
             </button>
           )}
         </div>
@@ -499,15 +520,19 @@ export function DeviceList({
             <h2 className="text-base font-medium text-slate-100">
               {bridgeStatus === "connected"
                 ? "Waiting for ADB devices"
-                : "Start the local ADB bridge"}
+                : bridgeStatus === "adb-offline"
+                  ? "Start system ADB"
+                  : "Start the local ADB bridge"}
             </h2>
             <p className="mt-1.5 text-sm text-slate-400 max-w-md mx-auto">
               {bridgeStatus === "connected"
                 ? "Connected to system adb. Plug in a USB device or run adb connect <ip>:<port> and it will appear here automatically."
-                : "Start the Windows tray utility to expose system adb (127.0.0.1:5037) to Firefox, Safari, or Chromium with zero USB conflicts."}
+                : bridgeStatus === "adb-offline"
+                  ? "The local ADB bridge is running on port 8037, but system adb (127.0.0.1:5037) isn't responding. Right-click the tray icon and choose Start System ADB, or run adb start-server."
+                  : "Start the Windows tray utility to expose system adb (127.0.0.1:5037) to Firefox, Safari, or Chromium with zero USB conflicts."}
             </p>
 
-            {bridgeStatus !== "connected" && (
+            {bridgeStatus !== "connected" && bridgeStatus !== "adb-offline" && (
               <div className="mt-6 max-w-sm mx-auto">
                 <a
                   href={TRAY_DOWNLOAD_URL}
@@ -542,6 +567,13 @@ export function DeviceList({
           </div>
         )}
       </main>
+
+      {isQrPairOpen && mode === "server" && (
+        <WirelessPairModal
+          adbClient={adbServerClient}
+          onClose={() => setIsQrPairOpen(false)}
+        />
+      )}
     </div>
   );
 }

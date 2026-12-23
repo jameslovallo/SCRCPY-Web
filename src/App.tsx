@@ -73,9 +73,10 @@ export default function App() {
   const [selectedSessionMode, setSelectedSessionMode] = useState<DeviceSessionMode>("desktop");
   const [launchParams, setLaunchParams] = useState<LaunchParams>(() => readLaunchParams());
   const [isPairing, setIsPairing] = useState(false);
-  const [bridgeStatus, setBridgeStatus] = useState<"disconnected" | "connecting" | "connected">(
-    "disconnected",
-  );
+  const [bridgeStatus, setBridgeStatus] = useState<
+    "disconnected" | "connecting" | "adb-offline" | "connected"
+  >("disconnected");
+  const [adbServerClient, setAdbServerClient] = useState<AdbServerClient | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const serverCleanupRef = useRef<(() => void) | null>(null);
@@ -89,6 +90,7 @@ export default function App() {
     serverCleanupRef.current?.();
     serverCleanupRef.current = null;
     setServerDevices([]);
+    setAdbServerClient(null);
     setBridgeStatus("disconnected");
   }, []);
 
@@ -192,9 +194,9 @@ export default function App() {
 
     const attemptId = ++bridgeAttemptIdRef.current;
     bridgeProbeInFlightRef.current = true;
+    const connector = new WebSocketAdbServerConnector(normalizedUrl);
 
     try {
-      const connector = new WebSocketAdbServerConnector(normalizedUrl);
       const client = new AdbServerClient(connector);
       const observer = await client.trackDevices({
         includeStates: ["device", "unauthorized", "offline"],
@@ -225,6 +227,7 @@ export default function App() {
         );
 
       setErrorMessage(null);
+      setAdbServerClient(client);
       setServerDevices(mapServerDevices(observer.current));
       setBridgeStatus("connected");
 
@@ -256,14 +259,20 @@ export default function App() {
         removeError();
         observer.stop();
       };
-    } catch {
+    } catch (err) {
       if (attemptId !== bridgeAttemptIdRef.current) return;
       bridgeProbeInFlightRef.current = false;
+      if (connector.didOpen) {
+        console.warn("[adb-bridge] Bridge is reachable, but system adb failed:", err);
+        setBridgeStatus("adb-offline");
+      } else {
+        setBridgeStatus("disconnected");
+      }
     }
   }, [stopBridgeObserver]);
 
   useEffect(() => {
-    if (mode !== "server" || bridgeStatus !== "disconnected") {
+    if (mode !== "server" || bridgeStatus === "connected") {
       return;
     }
 
@@ -409,6 +418,7 @@ export default function App() {
       isWebCodecsSupported={isWebCodecsSupported}
       isPairing={isPairing}
       bridgeStatus={bridgeStatus}
+      adbServerClient={adbServerClient}
       errorMessage={errorMessage}
       onModeChange={handleModeChange}
       onPairDevice={() => void handlePairDevice()}

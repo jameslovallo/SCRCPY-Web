@@ -25,6 +25,7 @@ export function normalizeBridgeUrl(raw: string): string {
 
 export class WebSocketAdbServerConnector implements AdbServerClient.ServerConnector {
   readonly url: string;
+  didOpen = false;
 
   constructor(url: string) {
     this.url = normalizeBridgeUrl(url);
@@ -37,6 +38,7 @@ export class WebSocketAdbServerConnector implements AdbServerClient.ServerConnec
       throw new Error("Connection aborted.");
     }
 
+    this.didOpen = false;
     const ws = new WebSocket(this.url);
     ws.binaryType = "arraybuffer";
 
@@ -55,6 +57,7 @@ export class WebSocketAdbServerConnector implements AdbServerClient.ServerConnec
 
     await new Promise<void>((resolve, reject) => {
       const handleOpen = () => {
+        this.didOpen = true;
         cleanup();
         resolve();
       };

@@ -10,6 +10,7 @@ A tiny, zero-dependency Windows system-tray utility that exposes your local syst
 ## System Tray Features
 
 - Runs silently in the background with an `asInvoker` manifest (no admin rights, no console window) and prevents duplicate instances on the same port
+- Automatically starts your local system `adb` server silently (`adb start-server`) on launch and on incoming browser connections if it is not already running
 - Right-click menu to **Open Scrcpy Web**, **Copy Bridge URL**, **Start System ADB**, **Restart Bridge**, toggle **Start with Windows** (adds/removes a standard shortcut in your Startup folder, no Registry edits), or **Exit**
 - Shows active WebSocket client count in the menu and tooltip
 - Each release includes `ScrcpyAdbBridge.exe.sha256` for integrity verification
