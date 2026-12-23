@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import type { AdbServerClient } from "@yume-chan/adb";
 import {
-  Download,
   LayoutGrid,
   Monitor,
   MousePointer2,
   Plus,
   QrCode,
+  Settings,
   Smartphone,
   SquarePlus,
   Usb,
@@ -18,8 +17,8 @@ import {
   type DeviceGroup,
   type DeviceSessionMode,
 } from "../lib/adbSession";
+import { formatBridgeHost, isRemoteBridgeUrl } from "../lib/wsAdbConnector";
 import { DeviceAppsPanel } from "./DeviceAppsPanel";
-import { WirelessPairModal } from "./WirelessPairModal";
 
 export type ConnectionMode = "webusb" | "server";
 type DeviceCapsuleMode = DeviceSessionMode | "apps";
@@ -319,19 +318,14 @@ interface DeviceListProps {
   isWebCodecsSupported: boolean;
   isPairing: boolean;
   bridgeStatus: "disconnected" | "connecting" | "adb-offline" | "connected";
-  adbServerClient?: AdbServerClient | null;
+  bridgeUrl: string;
+  canOpenQrPair: boolean;
   errorMessage: string | null;
-  onModeChange: (mode: ConnectionMode) => void;
+  onOpenSettings: () => void;
+  onOpenQrPair: () => void;
   onPairDevice: () => void;
   onSelectDevice: (target: DeviceConnectionTarget, sessionMode: DeviceSessionMode) => void;
 }
-
-const TRAY_DOWNLOAD_URL =
-  "https://github.com/jameslovallo/SCRCPY-Web/releases/latest/download/ScrcpyAdbBridge.exe";
-const TRAY_RELEASES_URL =
-  "https://github.com/jameslovallo/SCRCPY-Web/releases";
-const TRAY_SOURCE_URL =
-  "https://github.com/jameslovallo/SCRCPY-Web/tree/main/bridge-tray";
 
 export function DeviceList({
   mode,
@@ -340,22 +334,40 @@ export function DeviceList({
   isWebCodecsSupported,
   isPairing,
   bridgeStatus,
-  adbServerClient = null,
+  bridgeUrl,
+  canOpenQrPair,
   errorMessage,
-  onModeChange,
+  onOpenSettings,
+  onOpenQrPair,
   onPairDevice,
   onSelectDevice,
 }: DeviceListProps) {
-  const showWebUsbWarning = mode === "webusb" && !isWebUsbSupported;
-  const showWebCodecsWarning = !isWebCodecsSupported;
   const [deviceModes, setDeviceModes] = useState<Record<string, DeviceCapsuleMode>>({});
-  const [isQrPairOpen, setIsQrPairOpen] = useState(false);
 
   const setDeviceCapsuleMode = (deviceId: string, nextMode: DeviceCapsuleMode) => {
     setDeviceModes((prev) => ({ ...prev, [deviceId]: nextMode }));
   };
 
   const isSingleDevice = devices.length === 1;
+  const isRemoteBridge = mode === "server" && isRemoteBridgeUrl(bridgeUrl);
+  const bridgeHost = formatBridgeHost(bridgeUrl);
+
+  const emptySummary =
+    mode === "webusb"
+      ? isWebUsbSupported
+        ? "WebUSB · Pair a USB device to get started."
+        : "WebUSB isn't available in this browser."
+      : bridgeStatus === "connected"
+        ? isRemoteBridge
+          ? `Remote ADB Bridge (${bridgeHost}) · Waiting for devices.`
+          : "Local ADB Bridge · Waiting for devices."
+        : bridgeStatus === "adb-offline"
+          ? isRemoteBridge
+            ? `Remote ADB Bridge (${bridgeHost}) · System adb isn't running.`
+            : "Local ADB Bridge · System adb isn't running."
+          : isRemoteBridge
+            ? `Remote ADB Bridge (${bridgeHost}) · Not reachable.`
+            : "Local ADB Bridge · Not running.";
 
   return (
     <div
@@ -368,38 +380,14 @@ export function DeviceList({
           Scrcpy Web
         </span>
 
-        <div
-          role="tablist"
-          aria-label="Connection mode"
-          className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#131A26] border border-slate-800 shrink-0"
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md text-slate-300 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "server"}
-            onClick={() => onModeChange("server")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-              mode === "server"
-                ? "bg-slate-800 text-slate-100"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            Local ADB Bridge
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "webusb"}
-            onClick={() => onModeChange("webusb")}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-              mode === "webusb"
-                ? "bg-slate-800 text-slate-100"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            WebUSB
-          </button>
-        </div>
+          <Settings className="w-3.5 h-3.5" />
+          <span>Settings</span>
+        </button>
       </header>
 
       <main
@@ -425,11 +413,11 @@ export function DeviceList({
           ) : (
             <button
               type="button"
-              onClick={() => setIsQrPairOpen(true)}
-              disabled={bridgeStatus !== "connected" || !adbServerClient}
+              onClick={onOpenQrPair}
+              disabled={!canOpenQrPair}
               title={
-                bridgeStatus !== "connected"
-                  ? "Connect the local ADB bridge and system adb first"
+                !canOpenQrPair
+                  ? "Connect an ADB bridge first in Settings"
                   : "Pair a device via Wireless debugging QR code"
               }
               className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-700/80 bg-[#131A26] text-slate-200 hover:bg-slate-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -440,26 +428,9 @@ export function DeviceList({
           )}
         </div>
 
-        {(showWebUsbWarning || showWebCodecsWarning) && (
+        {!isWebCodecsSupported && (
           <div className="mb-6 rounded-lg border border-red-900/70 bg-red-950/40 px-4 py-3 text-sm text-red-200 shrink-0">
-            {showWebUsbWarning && (
-              <p>
-                WebUSB is unavailable in this browser (including Firefox). Switch to{" "}
-                <button
-                  type="button"
-                  onClick={() => onModeChange("server")}
-                  className="underline font-medium hover:text-white"
-                >
-                  Local ADB Bridge
-                </button>{" "}
-                to connect through system <span className="font-mono">adb</span>.
-              </p>
-            )}
-            {showWebCodecsWarning && (
-              <p className={showWebUsbWarning ? "mt-1" : ""}>
-                WebCodecs VideoDecoder is unavailable in this browser.
-              </p>
-            )}
+            WebCodecs VideoDecoder is unavailable in this browser.
           </div>
         )}
 
@@ -493,104 +464,30 @@ export function DeviceList({
               />
             ))}
           </div>
-        ) : mode === "webusb" ? (
-          <div className="border border-slate-800 rounded-xl bg-[#131A26] px-6 py-12 text-center">
+        ) : (
+          <div className="border border-slate-800 rounded-2xl bg-[#131A26] px-6 py-12 text-center">
             <div className="mx-auto w-11 h-11 rounded-lg border border-slate-700/70 bg-slate-900/80 flex items-center justify-center text-slate-400 mb-4">
-              <Usb className="w-5 h-5" />
+              {mode === "webusb" ? (
+                <Usb className="w-5 h-5" />
+              ) : (
+                <Wifi className="w-5 h-5" />
+              )}
             </div>
-            <h2 className="text-base font-medium text-slate-100">
-              No USB devices connected
-            </h2>
-            <p className="mt-1.5 text-sm text-slate-400 max-w-md mx-auto">
-              Enable USB Debugging on your Android device, plug it in via USB, and click Pair USB
-              Device to authorize access.
-            </p>
+            <h2 className="text-base font-medium text-slate-100">No devices connected</h2>
+            <p className="mt-1.5 text-sm text-slate-400">{emptySummary}</p>
             <div className="mt-6">
               <button
                 type="button"
-                onClick={onPairDevice}
-                disabled={!isWebUsbSupported || isPairing}
-                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-500 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                <Plus className="w-4 h-4" />
-                <span>Pair USB Device</span>
+                <Settings className="w-4 h-4" />
+                <span>Connection Setup</span>
               </button>
             </div>
-            <p className="mt-5 text-xs text-slate-500">
-              If desktop <span className="font-mono text-slate-400">adb</span> is running, either
-              run <span className="font-mono text-slate-400">adb kill-server</span> or switch to{" "}
-              <button
-                type="button"
-                onClick={() => onModeChange("server")}
-                className="underline text-slate-300 hover:text-white"
-              >
-                Local ADB Bridge
-              </button>{" "}
-              to share it with no conflict.
-            </p>
-          </div>
-        ) : (
-          <div className="border border-slate-800 rounded-xl bg-[#131A26] px-6 py-10 text-center">
-            <div className="mx-auto w-11 h-11 rounded-lg border border-slate-700/70 bg-slate-900/80 flex items-center justify-center text-slate-400 mb-4">
-              <Wifi className="w-5 h-5" />
-            </div>
-            <h2 className="text-base font-medium text-slate-100">
-              {bridgeStatus === "connected"
-                ? "Waiting for ADB devices"
-                : bridgeStatus === "adb-offline"
-                  ? "Start system ADB"
-                  : "Start the local ADB bridge"}
-            </h2>
-            <p className="mt-1.5 text-sm text-slate-400 max-w-md mx-auto">
-              {bridgeStatus === "connected"
-                ? "Connected to system adb. Plug in a USB device or run adb connect <ip>:<port> and it will appear here automatically."
-                : bridgeStatus === "adb-offline"
-                  ? "The local ADB bridge is running on port 8037, but system adb (127.0.0.1:5037) isn't responding. Right-click the tray icon and choose Start System ADB, or run adb start-server."
-                  : "Start the Windows tray utility to expose system adb (127.0.0.1:5037) to Firefox, Safari, or Chromium with zero USB conflicts."}
-            </p>
-
-            {bridgeStatus !== "connected" && bridgeStatus !== "adb-offline" && (
-              <div className="mt-6 max-w-sm mx-auto">
-                <a
-                  href={TRAY_DOWNLOAD_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700/80 transition-colors whitespace-nowrap"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Get Windows Tray Utility (.exe)</span>
-                </a>
-                <div className="mt-2.5 flex items-center justify-center gap-2 text-xs text-slate-400">
-                  <a
-                    href={TRAY_RELEASES_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:text-slate-200 underline-offset-2 hover:underline"
-                  >
-                    Releases
-                  </a>
-                  <span aria-hidden="true">·</span>
-                  <a
-                    href={TRAY_SOURCE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:text-slate-200 underline-offset-2 hover:underline"
-                  >
-                    Source &amp; build.bat
-                  </a>
-                </div>
-              </div>
-            )}
           </div>
         )}
       </main>
-
-      {isQrPairOpen && mode === "server" && (
-        <WirelessPairModal
-          adbClient={adbServerClient}
-          onClose={() => setIsQrPairOpen(false)}
-        />
-      )}
     </div>
   );
 }

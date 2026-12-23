@@ -6,7 +6,9 @@ import {
 } from "@yume-chan/adb-daemon-webusb";
 import { WebCodecsVideoDecoder } from "@yume-chan/scrcpy-decoder-webcodecs";
 import { DeviceList, type ConnectionMode } from "./components/DeviceList";
+import { SettingsPage } from "./components/SettingsPage";
 import { VirtualDisplayStage } from "./components/VirtualDisplayStage";
+import { WirelessPairModal } from "./components/WirelessPairModal";
 import {
   dedupeDeviceTargets,
   pickPreferredConnection,
@@ -67,12 +69,15 @@ export default function App() {
   const isWebCodecsSupported = WebCodecsVideoDecoder.isSupported;
 
   const [mode, setMode] = useState<ConnectionMode>(() => getInitialMode(isWebUsbSupported));
+  const [page, setPage] = useState<"devices" | "settings">("devices");
+  const [isQrPairOpen, setIsQrPairOpen] = useState(false);
   const [webUsbDevices, setWebUsbDevices] = useState<readonly DeviceGroup[]>([]);
   const [serverDevices, setServerDevices] = useState<readonly DeviceGroup[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<DeviceConnectionTarget | null>(null);
   const [selectedSessionMode, setSelectedSessionMode] = useState<DeviceSessionMode>("desktop");
   const [launchParams, setLaunchParams] = useState<LaunchParams>(() => readLaunchParams());
   const [isPairing, setIsPairing] = useState(false);
+  const [bridgeUrl, setBridgeUrl] = useState<string>(() => getInitialBridgeUrl());
   const [bridgeStatus, setBridgeStatus] = useState<
     "disconnected" | "connecting" | "adb-offline" | "connected"
   >("disconnected");
@@ -171,6 +176,7 @@ export default function App() {
       autoStartKeyRef.current = null;
       setLaunchParams(readLaunchParams());
       setSelectedTarget(null);
+      setPage(event.state?.scrcpyPage === "settings" ? "settings" : "devices");
     };
     window.addEventListener("popstate", handlePopState);
     return () => {
@@ -187,7 +193,7 @@ export default function App() {
 
     let normalizedUrl: string;
     try {
-      normalizedUrl = normalizeBridgeUrl(getInitialBridgeUrl());
+      normalizedUrl = normalizeBridgeUrl(bridgeUrl);
     } catch {
       return;
     }
@@ -269,7 +275,63 @@ export default function App() {
         setBridgeStatus("disconnected");
       }
     }
-  }, [stopBridgeObserver]);
+  }, [bridgeUrl, stopBridgeObserver]);
+
+  const handleBridgeUrlChange = useCallback(
+    (rawUrl: string) => {
+      const normalized = normalizeBridgeUrl(rawUrl);
+      try {
+        window.localStorage.setItem(BRIDGE_URL_STORAGE_KEY, normalized);
+        window.localStorage.setItem(MODE_STORAGE_KEY, "server");
+      } catch {
+        // Ignore storage access errors
+      }
+      setErrorMessage(null);
+      setMode("server");
+      stopBridgeObserver();
+      setSelectedTarget((prev) => (prev?.kind === "server" ? null : prev));
+      if (normalized === bridgeUrl) {
+        void connectBridge();
+      } else {
+        setBridgeUrl(normalized);
+      }
+    },
+    [bridgeUrl, connectBridge, stopBridgeObserver],
+  );
+
+  const handleActivateLocalBridge = useCallback(() => {
+    if (
+      mode === "server" &&
+      bridgeStatus === "connected" &&
+      normalizeBridgeUrl(bridgeUrl) === normalizeBridgeUrl(DEFAULT_ADB_BRIDGE_URL)
+    ) {
+      return;
+    }
+    handleBridgeUrlChange(DEFAULT_ADB_BRIDGE_URL);
+  }, [bridgeStatus, bridgeUrl, handleBridgeUrlChange, mode]);
+
+  const handleActivateWebUsb = useCallback(() => {
+    handleModeChange("webusb");
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    if (page !== "settings") {
+      window.history.pushState({ scrcpyPage: "settings" }, "");
+      setPage("settings");
+    }
+  }, [page]);
+
+  const handleCloseSettings = useCallback(() => {
+    if (window.history.state && window.history.state.scrcpyPage === "settings") {
+      window.history.back();
+    } else {
+      setPage("devices");
+    }
+  }, []);
+
+  const handleCloseQrPair = useCallback(() => {
+    setIsQrPairOpen(false);
+  }, []);
 
   useEffect(() => {
     if (mode !== "server" || bridgeStatus === "connected") {
@@ -410,19 +472,55 @@ export default function App() {
     );
   }
 
+  const canOpenQrPair =
+    mode === "server" && bridgeStatus === "connected" && Boolean(adbServerClient);
+
+  const qrModal =
+    isQrPairOpen && mode === "server" ? (
+      <WirelessPairModal adbClient={adbServerClient} onClose={handleCloseQrPair} />
+    ) : null;
+
+  if (page === "settings") {
+    return (
+      <>
+        <SettingsPage
+          mode={mode}
+          bridgeUrl={bridgeUrl}
+          bridgeStatus={bridgeStatus}
+          isWebUsbSupported={isWebUsbSupported}
+          isPairing={isPairing}
+          errorMessage={errorMessage}
+          onBack={handleCloseSettings}
+          onActivateLocalBridge={handleActivateLocalBridge}
+          onActivateRemoteBridge={handleBridgeUrlChange}
+          onActivateWebUsb={handleActivateWebUsb}
+          onRetryBridge={() => void connectBridge()}
+          onPairDevice={() => void handlePairDevice()}
+          onOpenQrPair={() => setIsQrPairOpen(true)}
+        />
+        {qrModal}
+      </>
+    );
+  }
+
   return (
-    <DeviceList
-      mode={mode}
-      devices={mode === "webusb" ? webUsbDevices : serverDevices}
-      isWebUsbSupported={isWebUsbSupported}
-      isWebCodecsSupported={isWebCodecsSupported}
-      isPairing={isPairing}
-      bridgeStatus={bridgeStatus}
-      adbServerClient={adbServerClient}
-      errorMessage={errorMessage}
-      onModeChange={handleModeChange}
-      onPairDevice={() => void handlePairDevice()}
-      onSelectDevice={handleSelectDevice}
-    />
+    <>
+      <DeviceList
+        mode={mode}
+        devices={mode === "webusb" ? webUsbDevices : serverDevices}
+        isWebUsbSupported={isWebUsbSupported}
+        isWebCodecsSupported={isWebCodecsSupported}
+        isPairing={isPairing}
+        bridgeStatus={bridgeStatus}
+        bridgeUrl={bridgeUrl}
+        canOpenQrPair={canOpenQrPair}
+        errorMessage={errorMessage}
+        onOpenSettings={handleOpenSettings}
+        onOpenQrPair={() => setIsQrPairOpen(true)}
+        onPairDevice={() => void handlePairDevice()}
+        onSelectDevice={handleSelectDevice}
+      />
+      {qrModal}
+    </>
   );
 }

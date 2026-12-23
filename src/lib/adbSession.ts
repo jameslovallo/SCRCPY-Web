@@ -257,13 +257,12 @@ export class ScrcpyVirtualDisplaySession {
           ? "Starting keyboard and mouse forwarding..."
           : effectiveMode === "mirror"
             ? "Starting display mirror..."
-            : effectiveMode === "new-display"
-              ? "Starting new virtual display..."
-              : `Launching virtual display (${initialSize.width}×${initialSize.height})...`;
+            : `Launching virtual display (${initialSize.width}×${initialSize.height})...`;
       callbacks.onPhaseChange("starting-scrcpy", startMessage);
 
       const isDesktop = effectiveMode === "desktop";
       const isNewDisplay = effectiveMode === "new-display";
+      const isResizableDisplay = isDesktop || isNewDisplay;
       const isControlOnly = effectiveMode === "control";
 
       const options = isControlOnly
@@ -278,20 +277,14 @@ export class ScrcpyVirtualDisplaySession {
             clipboardAutosync: false,
           })
         : new AdbScrcpyOptions5_1<boolean>({
-            ...(isDesktop
+            ...(isResizableDisplay
               ? {
                   newDisplay: new ScrcpyNewDisplay(initialSize.width, initialSize.height),
                   vdDestroyContent: true,
-                  vdSystemDecorations: !appToLaunch,
+                  vdSystemDecorations: isNewDisplay ? true : !appToLaunch,
                 }
-              : isNewDisplay
-                ? {
-                    newDisplay: ScrcpyNewDisplay.Default,
-                    vdDestroyContent: true,
-                    vdSystemDecorations: true,
-                  }
-                : {}),
-            flexDisplay: isDesktop,
+              : {}),
+            flexDisplay: isResizableDisplay,
             tunnelForward: target.kind === "server",
             video: true,
             audio: false,
@@ -465,7 +458,11 @@ export class ScrcpyVirtualDisplaySession {
   }
 
   async resizeDisplay(width: number, height: number): Promise<void> {
-    if (this.#disposed || this.#sessionMode !== "desktop" || !this.#client?.controller) {
+    if (
+      this.#disposed ||
+      (this.#sessionMode !== "desktop" && this.#sessionMode !== "new-display") ||
+      !this.#client?.controller
+    ) {
       return;
     }
 

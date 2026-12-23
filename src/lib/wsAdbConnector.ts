@@ -11,9 +11,10 @@ export function normalizeBridgeUrl(raw: string): string {
   if (!trimmed) {
     throw new Error("Enter a WebSocket bridge URL (for example, ws://127.0.0.1:8037).");
   }
+  const withScheme = trimmed.includes("://") ? trimmed : `ws://${trimmed}`;
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(withScheme);
   } catch {
     throw new Error("Invalid WebSocket URL. Expected ws:// or wss://.");
   }
@@ -21,6 +22,25 @@ export function normalizeBridgeUrl(raw: string): string {
     throw new Error("Bridge URL must use ws:// or wss://.");
   }
   return parsed.toString();
+}
+
+export function isRemoteBridgeUrl(raw: string): boolean {
+  try {
+    const normalized = normalizeBridgeUrl(raw);
+    const hostname = new URL(normalized).hostname.toLowerCase();
+    return hostname !== "127.0.0.1" && hostname !== "localhost" && hostname !== "::1";
+  } catch {
+    return false;
+  }
+}
+
+export function formatBridgeHost(raw: string): string {
+  try {
+    const parsed = new URL(normalizeBridgeUrl(raw));
+    return parsed.host || raw;
+  } catch {
+    return raw;
+  }
 }
 
 export class WebSocketAdbServerConnector implements AdbServerClient.ServerConnector {
