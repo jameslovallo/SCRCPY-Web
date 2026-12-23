@@ -104,7 +104,7 @@ export function dedupeDeviceTargets(
   });
 }
 
-export type DeviceSessionMode = "control" | "mirror" | "desktop";
+export type DeviceSessionMode = "control" | "mirror" | "new-display" | "desktop";
 
 export type SessionPhase =
   | "connecting-usb"
@@ -257,10 +257,13 @@ export class ScrcpyVirtualDisplaySession {
           ? "Starting keyboard and mouse forwarding..."
           : effectiveMode === "mirror"
             ? "Starting display mirror..."
-            : `Launching virtual display (${initialSize.width}×${initialSize.height})...`;
+            : effectiveMode === "new-display"
+              ? "Starting new virtual display..."
+              : `Launching virtual display (${initialSize.width}×${initialSize.height})...`;
       callbacks.onPhaseChange("starting-scrcpy", startMessage);
 
       const isDesktop = effectiveMode === "desktop";
+      const isNewDisplay = effectiveMode === "new-display";
       const isControlOnly = effectiveMode === "control";
 
       const options = isControlOnly
@@ -281,7 +284,13 @@ export class ScrcpyVirtualDisplaySession {
                   vdDestroyContent: true,
                   vdSystemDecorations: !appToLaunch,
                 }
-              : {}),
+              : isNewDisplay
+                ? {
+                    newDisplay: ScrcpyNewDisplay.Default,
+                    vdDestroyContent: true,
+                    vdSystemDecorations: true,
+                  }
+                : {}),
             flexDisplay: isDesktop,
             tunnelForward: target.kind === "server",
             video: true,
