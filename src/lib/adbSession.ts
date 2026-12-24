@@ -104,7 +104,7 @@ export function dedupeDeviceTargets(
   });
 }
 
-export type DeviceSessionMode = "control" | "mirror" | "new-display" | "desktop";
+export type DeviceSessionMode = "control" | "mirror" | "desktop";
 
 export type SessionPhase =
   | "connecting-usb"
@@ -261,8 +261,6 @@ export class ScrcpyVirtualDisplaySession {
       callbacks.onPhaseChange("starting-scrcpy", startMessage);
 
       const isDesktop = effectiveMode === "desktop";
-      const isNewDisplay = effectiveMode === "new-display";
-      const isResizableDisplay = isDesktop || isNewDisplay;
       const isControlOnly = effectiveMode === "control";
 
       const options = isControlOnly
@@ -277,14 +275,14 @@ export class ScrcpyVirtualDisplaySession {
             clipboardAutosync: false,
           })
         : new AdbScrcpyOptions5_1<boolean>({
-            ...(isResizableDisplay
+            ...(isDesktop
               ? {
                   newDisplay: new ScrcpyNewDisplay(initialSize.width, initialSize.height),
                   vdDestroyContent: true,
-                  vdSystemDecorations: isNewDisplay ? true : !appToLaunch,
+                  vdSystemDecorations: !appToLaunch,
                 }
               : {}),
-            flexDisplay: isResizableDisplay,
+            flexDisplay: isDesktop,
             tunnelForward: target.kind === "server",
             video: true,
             audio: false,
@@ -458,11 +456,7 @@ export class ScrcpyVirtualDisplaySession {
   }
 
   async resizeDisplay(width: number, height: number): Promise<void> {
-    if (
-      this.#disposed ||
-      (this.#sessionMode !== "desktop" && this.#sessionMode !== "new-display") ||
-      !this.#client?.controller
-    ) {
+    if (this.#disposed || this.#sessionMode !== "desktop" || !this.#client?.controller) {
       return;
     }
 

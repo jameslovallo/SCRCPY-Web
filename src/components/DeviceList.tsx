@@ -7,7 +7,6 @@ import {
   QrCode,
   Settings,
   Smartphone,
-  SquarePlus,
   Usb,
   Wifi,
 } from "lucide-react";
@@ -33,24 +32,11 @@ const CAPSULE_OPTIONS: readonly {
   { mode: "apps", label: "Show installed apps", Icon: LayoutGrid },
   { mode: "desktop", label: "Desktop virtual display", Icon: Monitor },
   { mode: "mirror", label: "Mirror phone display", Icon: Smartphone },
-  { mode: "new-display", label: "New virtual display", Icon: SquarePlus },
   { mode: "control", label: "Cursor mode (keyboard and mouse only)", Icon: MousePointer2 },
 ];
 
-const CAPSULE_LEFT_CLASSES = [
-  "left-1",
-  "left-[38px]",
-  "left-[72px]",
-  "left-[106px]",
-  "left-[140px]",
-] as const;
-const CAPSULE_RIGHT_CLASSES = [
-  "right-[140px]",
-  "right-[106px]",
-  "right-[72px]",
-  "right-[38px]",
-  "right-1",
-] as const;
+const CAPSULE_LEFT_CLASSES = ["left-1", "left-[38px]", "left-[72px]", "left-[106px]"] as const;
+const CAPSULE_RIGHT_CLASSES = ["right-[106px]", "right-[72px]", "right-[38px]", "right-1"] as const;
 
 interface ModeCapsuleProps {
   deviceName: string;
@@ -194,10 +180,7 @@ function DeviceRowCard({
   );
   const appsOpen = selectedMode === "apps";
   const appsPanelId = `device-apps-${device.id}`;
-  const needsWebCodecs =
-    selectedMode === "mirror" ||
-    selectedMode === "new-display" ||
-    selectedMode === "desktop";
+  const needsWebCodecs = selectedMode === "mirror" || selectedMode === "desktop";
   const canLaunch =
     Boolean(preferredConnection) &&
     selectedMode !== "apps" &&

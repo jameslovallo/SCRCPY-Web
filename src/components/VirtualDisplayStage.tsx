@@ -57,7 +57,7 @@ export function VirtualDisplayStage({
 }: VirtualDisplayStageProps) {
   const effectiveMode: DeviceSessionMode = startApp ? "desktop" : sessionMode;
   const isControlOnly = effectiveMode === "control";
-  const isResizableDisplay = effectiveMode === "desktop" || effectiveMode === "new-display";
+  const isDesktopMode = effectiveMode === "desktop";
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -170,7 +170,7 @@ export function VirtualDisplayStage({
 
   // Gracefully resize virtual display via flex-display (-x) when container resizes
   useEffect(() => {
-    if (!isResizableDisplay) return;
+    if (!isDesktopMode) return;
     const stage = stageRef.current;
     if (!stage) return;
 
@@ -201,7 +201,7 @@ export function VirtualDisplayStage({
         resizeTimerRef.current = null;
       }
     };
-  }, [isResizableDisplay]);
+  }, [isDesktopMode]);
 
   useEffect(() => {
     if (!isControlOnly) {
