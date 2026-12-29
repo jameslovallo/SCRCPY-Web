@@ -121,19 +121,12 @@ export interface VirtualDisplayDimensions {
 }
 
 export function normalizeDisplaySize(rawWidth: number, rawHeight: number): VirtualDisplayDimensions {
-  const maxEdge = 1920;
-  let w = Math.max(320, Math.floor(rawWidth));
-  let h = Math.max(240, Math.floor(rawHeight));
+  const w = Math.max(320, Math.floor(rawWidth));
+  const h = Math.max(240, Math.floor(rawHeight));
 
-  if (w > maxEdge || h > maxEdge) {
-    const scale = Math.min(maxEdge / w, maxEdge / h);
-    w = Math.floor(w * scale);
-    h = Math.floor(h * scale);
-  }
-
-  // Align to multiples of 8 for broad hardware H.264 encoder compatibility
-  const alignedW = Math.max(320, Math.floor(w / 8) * 8);
-  const alignedH = Math.max(240, Math.floor(h / 8) * 8);
+  // Align to nearest multiple of 8 for broad hardware H.264 encoder compatibility
+  const alignedW = Math.max(320, Math.round(w / 8) * 8);
+  const alignedH = Math.max(240, Math.round(h / 8) * 8);
   return { width: alignedW, height: alignedH };
 }
 

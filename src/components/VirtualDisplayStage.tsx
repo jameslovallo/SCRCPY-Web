@@ -516,7 +516,7 @@ export function VirtualDisplayStage({
       onAuxClick={isControlOnly ? preventAuxMouseDefault : undefined}
       onWheel={isControlOnly ? handleControlWheel : undefined}
       onContextMenu={isControlOnly ? (e) => e.preventDefault() : undefined}
-      className="h-screen w-screen flex items-center justify-center relative overflow-hidden bg-[#080B12] select-none outline-none"
+      className="fixed inset-0 flex items-center justify-center overflow-hidden bg-[#080B12] select-none outline-none"
     >
       {!isControlOnly ? (
         <canvas
@@ -532,9 +532,9 @@ export function VirtualDisplayStage({
           onAuxClick={preventAuxMouseDefault}
           onWheel={handleWheel}
           onContextMenu={(e) => e.preventDefault()}
-          className={`max-w-full max-h-full outline-none touch-none ${
-            isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"
-          }`}
+          className={`block outline-none touch-none ${
+            isDesktopMode ? "w-full h-full" : "max-w-full max-h-full"
+          } ${isStreaming ? "opacity-100" : "opacity-0 pointer-events-none"}`}
         />
       ) : (
         isStreaming && (
